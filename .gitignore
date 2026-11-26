@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pt
+*.onnx
+*.mlpackage
+runs/
+clips/
+.DS_Store
+
+CLAUDE.md
+.claude/

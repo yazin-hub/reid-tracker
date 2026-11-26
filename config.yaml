@@ -1,0 +1,5 @@
+# All settings in one place. Change values here, not in the code.
+device: mps            # mps (Apple GPU), cpu, or cuda (NVIDIA)
+source: 0              # 0 = webcam, or a path like clips/test1.mp4
+detector: yolo26n.pt
+reid_model: osnet_x0_25_msmt17.pt
