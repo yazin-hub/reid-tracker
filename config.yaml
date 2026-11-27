@@ -1,5 +1,11 @@
 # All settings in one place. Change values here, not in the code.
 device: mps            # mps (Apple GPU), cpu, or cuda (NVIDIA)
 source: 0              # 0 = webcam, or a path like clips/test1.mp4
+proposer: face         # face (box on the face) or person (YOLO box on the body)
+face_model: models/face_detection_yunet_2023mar.onnx
+face_conf: 0.8         # face score threshold: ignore faces scoring below this
+face_det_width: 640    # frame is shrunk to this width before detecting (speed vs far-away faces)
 detector: yolo26n.pt
+det_conf: 0.4          # detector confidence threshold: ignore boxes scoring below this
+det_classes: [0]       # COCO class ids to keep. 0 = person
 reid_model: osnet_x0_25_msmt17.pt

@@ -11,6 +11,10 @@ and re-enter the frame. Built in small modules, one at a time.
 .venv/bin/python capture.py --record --name crossing # save a clip to clips/crossing.mp4
 ```
 
+```
+.venv/bin/python proposer.py                         # draw detector boxes live (see `proposer:` in config.yaml)
+```
+
 Press `q` in the video window to quit.
 
 ## Decision log
@@ -23,3 +27,14 @@ Press `q` in the video window to quit.
   text is drawn, so clips stay clean. Clip names are validated and never overwrite an
   existing clip. The display is not mirrored: the tracker and later mouse clicks must
   use the same raw frame coordinates.
+- **Module 2 (proposer.py):** the target is a **face** (the interview demo box), not a
+  body. The detector sits behind a swappable `detect(frame)` interface with two
+  implementations chosen by `proposer:` in config.yaml: OpenCV YuNet for faces
+  (default) and Ultralytics YOLO for people (kept as a fallback, e.g. when the face is
+  hidden). Measured: at full 1080p YuNet took ~100 ms/frame (5-6 FPS live), so frames
+  are shrunk to 640 px wide before detecting and boxes scaled back (~12 ms; ~15-23 FPS
+  live, with window drawing the largest remaining cost). `face_conf` set to 0.8: real
+  faces score ~0.90-0.94 on this camera, while a phone's camera lenses and a hand scored
+  ~0.30-0.55; 0.95 hid every face. One room and one phone only, so recheck in dim light.
+  Licences: Ultralytics is AGPL-3.0; InsightFace weights (SCRFD/ArcFace) are
+  research-only and would be fine for this non-commercial project if added later.
