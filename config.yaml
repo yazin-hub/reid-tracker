@@ -9,3 +9,5 @@ detector: yolo26n.pt
 det_conf: 0.4          # detector confidence threshold: ignore boxes scoring below this
 det_classes: [0]       # COCO class ids to keep. 0 = person
 reid_model: osnet_x0_25_msmt17.pt
+track_buffer: 30     # frames a lost track is remembered before its ID is retired (30 frames ~ 1-2 s)
+track_iou: 0.1         # minimum box overlap (IoU) to treat a new box as the same person (higher = stricter; 0.1 = BoxMOT's old default)

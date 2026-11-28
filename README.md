@@ -13,6 +13,15 @@ and re-enter the frame. Built in small modules, one at a time.
 
 ```
 .venv/bin/python proposer.py                         # draw detector boxes live (see `proposer:` in config.yaml)
+.venv/bin/python tracker.py                          # boxes with persistent IDs (webcam, or --source clips/x.mp4)
+```
+
+Checks (dev tools: `pip install -r requirements-dev.txt`):
+
+```
+.venv/bin/python -m pytest test_tracker.py --cov=tracker --cov-report=term-missing
+.venv/bin/ruff check tracker.py test_tracker.py
+.venv/bin/mypy tracker.py test_tracker.py
 ```
 
 Press `q` in the video window to quit.
@@ -38,3 +47,23 @@ Press `q` in the video window to quit.
   ~0.30-0.55; 0.95 hid every face. One room and one phone only, so recheck in dim light.
   Licences: Ultralytics is AGPL-3.0; InsightFace weights (SCRFD/ArcFace) are
   research-only and would be fine for this non-commercial project if added later.
+- **Module 3 (tracker.py):** BoxMOT's ByteTrack behind an `update(detections, frame)`
+  interface (a Kalman filter predicts each box, matching is by box overlap, no face
+  appearance yet). Settings in config.yaml: `track_buffer: 30` frames, `track_iou: 0.1`.
+  Measured on my own `leave_return` clip: IDs are stable while a face is visible, but
+  every return after an exit got a new ID. Cause, printed from BoxMOT's internals: a lost
+  track's predicted box keeps sliding along its last speed and ended off-screen (x of
+  5000-8000 on a 1920-wide frame), so a face back at IoU 0.55-0.77 with its last seen box
+  still matched nothing. Raising `track_buffer` to 300 changed nothing for that reason.
+  Position alone cannot re-find someone, which is the case for the embedder (module 5) and
+  the verifier (module 7). A new track is only reported on its second consecutive frame,
+  and a track seen in just one frame is dropped on a single missed detection, so ID numbers
+  skip (e.g. 1 then 3). Bug found by review and fixed: BoxMOT ignored my `track_iou` option
+  (tested: 0.05, 0.3 and 0.9 behaved identically); it now maps to ByteTrack's real
+  `match_thresh = 1 - track_iou`. Checks: 18 pytest tests pass, ruff clean, mypy clean for
+  these two files, coverage 60% for tracker.py. The uncovered part is the live loop, the
+  command-line setup and the `__main__` block, tested by hand on the webcam and clips.
+  **Not yet tested: two people crossing (ID swap); needs an own clip with a second person.**
+  Test-only exception to "own clips": `clips/two_people_mixkit.mp4`, a free Mixkit stock
+  clip (Mixkit License, not checked beyond the download page) of two seated people. Both kept
+  IDs 0 and 1 for all 280 frames. It is not used for any evaluation numbers and is not in git.
