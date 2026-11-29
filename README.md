@@ -14,14 +14,15 @@ and re-enter the frame. Built in small modules, one at a time.
 ```
 .venv/bin/python proposer.py                         # draw detector boxes live (see `proposer:` in config.yaml)
 .venv/bin/python tracker.py                          # boxes with persistent IDs (webcam, or --source clips/x.mp4)
+.venv/bin/python select_target.py                    # click a face to make it the green target (SPACE = freeze first, C = clear)
 ```
 
 Checks (dev tools: `pip install -r requirements-dev.txt`):
 
 ```
-.venv/bin/python -m pytest test_tracker.py --cov=tracker --cov-report=term-missing
-.venv/bin/ruff check tracker.py test_tracker.py
-.venv/bin/mypy tracker.py test_tracker.py
+.venv/bin/python -m pytest test_tracker.py test_select_target.py --cov=tracker --cov=select_target --cov-report=term-missing
+.venv/bin/ruff check tracker.py test_tracker.py select_target.py test_select_target.py
+.venv/bin/mypy tracker.py test_tracker.py select_target.py test_select_target.py
 ```
 
 Press `q` in the video window to quit.
@@ -67,3 +68,20 @@ Press `q` in the video window to quit.
   Test-only exception to "own clips": `clips/two_people_mixkit.mp4`, a free Mixkit stock
   clip (Mixkit License, not checked beyond the download page) of two seated people. Both kept
   IDs 0 and 1 for all 280 frames. It is not used for any evaluation numbers and is not in git.
+- **Module 4 (select_target.py):** the target is chosen by clicking a face. A mouse callback
+  only stores the click; the main loop then runs `pick_track(tracks, x, y)`, which returns the
+  ID of the box containing the point (closest box center wins if boxes overlap, `None` if no
+  box contains it). Two ways to click: directly on the playing video (judged against the next
+  frame's boxes) or `space` to freeze first (click and boxes are the same pixels, safer for a
+  fast-moving face). A miss shows "NO FACE THERE" in the window, not only in the terminal. The
+  chosen box is green; others keep their ID colors. `c` clears the target. The target is only
+  a track ID: when the person leaves and returns, the new ID loses the green box. Fixing that
+  is what the embedder, gallery and verifier (modules 5-7) are for. File is named
+  `select_target.py` because `select.py` would shadow Python's built-in `select` module.
+  Checks: 7 pytest tests for the pure logic, ruff clean, mypy clean for the new files.
+  Tested by hand in the window on a two-person stock clip: live click, freeze click, miss
+  banner and `c` all worked. **Not tested: a fast-moving face (live click may miss), and
+  the leave-and-return case on `leave_return.mp4`.**
+  Test-only clip: a Mixkit stock clip of two friends in a coffee shop
+  (`~/Downloads/mixkit-two-friends-looking-at-the-cell-phone-in-a-coffee-43266-hd-ready.mp4`),
+  not in git, license not checked beyond the download page, not used for any evaluation numbers.
