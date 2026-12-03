@@ -18,14 +18,16 @@ and re-enter the frame. Built in small modules, one at a time.
 .venv/bin/python embedder.py --same clips/leave_return.mp4 --other clips/office.mp4   # SFace same/different scores
 .venv/bin/python embedder.py --show clips/leave_return.mp4                            # live score vs the first face
 .venv/bin/python baseline_eigenfaces.py --train clips/two_people_mixkit.mp4 --same clips/leave_return.mp4 --other clips/office.mp4
+.venv/bin/python gallery.py --source clips/leave_return.mp4                           # watch the target gallery grow
+.venv/bin/python gallery.py --source clips/leave_return.mp4 --no-window --accept-all  # experiment: store every frame
 ```
 
 Checks (dev tools: `pip install -r requirements-dev.txt`):
 
 ```
 .venv/bin/python -m pytest
-.venv/bin/ruff check tracker.py test_tracker.py select_target.py test_select_target.py embedder.py test_embedder.py baseline_eigenfaces.py test_baseline_eigenfaces.py
-.venv/bin/mypy tracker.py test_tracker.py select_target.py test_select_target.py embedder.py test_embedder.py baseline_eigenfaces.py test_baseline_eigenfaces.py
+.venv/bin/ruff check tracker.py test_tracker.py select_target.py test_select_target.py embedder.py test_embedder.py baseline_eigenfaces.py test_baseline_eigenfaces.py gallery.py test_gallery.py
+.venv/bin/mypy tracker.py test_tracker.py select_target.py test_select_target.py embedder.py test_embedder.py baseline_eigenfaces.py test_baseline_eigenfaces.py gallery.py test_gallery.py
 ```
 
 Press `q` in the video window to quit.
@@ -121,3 +123,36 @@ Press `q` in the video window to quit.
   Test-only clip: `clips/office.mp4`, a free Mixkit stock clip of people in an office (Mixkit
   License, not checked beyond the download page), not in git, used only for these test numbers,
   not for the module 10 evaluation.
+- **Module 6 (gallery.py):** a memory of the target: up to 30 SFace embeddings, each with its
+  frame number (no images, RAM only), plus a negative gallery (max 20) of other people. The
+  Gallery is immutable; every change returns a new one. Clean-crop rules (`clean_reason` names
+  the rule broken): conf >= 0.85, IoU with every other face < 0.1, height >= 80 px, height/width
+  1.0-1.6, not at the frame edge, has landmarks. Sizes were measured first on `leave_return.mp4`
+  (faces 323-464 px, h/w 1.14-1.36, never at the edge). At most one entry every 5 frames.
+  **First-frame fix:** the bad first frame passed every clean rule (conf 0.88, normal size), so
+  the fix compares entries with each other: when 3 are stored, any entry averaging < 0.4 against
+  the others is dropped; after that a new entry must score >= 0.4 (mean of its best 3 matches).
+  Result: frame 0 was dropped, and after returning I scored 0.76-0.89 against the gallery vs
+  0.30-0.41 against the first face. `purge_since(frame)` is ready for module 7's rollback.
+  Bug found in my own demo and fixed: after a return the tracker gives a new ID, so the demo
+  stored ME as 20 "other people" negatives; negatives are now stored only while the target is
+  visible in the same frame (re-run: 0). Experiment (score vs gallery after returning): every
+  frame with no rules avg 0.81 / min 0.60; every 5: 0.81 / 0.50; every 15: 0.79 / 0.45; every 30:
+  0.77 / 0.44. On a clean one-person clip storage barely matters and store-everything was not
+  worse, because nothing polluted it; the rules must be re-tested on a two-person crossing clip.
+  The gallery stops growing after the first exit (new track ID); re-linking is module 7.
+  Checks: 15 new pytest tests (fake 3-number vectors), 60 collected in total, ruff and mypy clean
+  for the new files, coverage 55% for gallery.py (the demo loop is tested by hand). **Not tested:
+  a stranger kept out, the overlap rule and negatives on real faces, the video window, a long
+  clip that fills the gallery to 30.** Rejected: IndoorCrowd dataset (faces blurred, and its
+  license forbids re-identification).
+  Quick test on the stock clip `clips/office.mp4` (2 people, test-only): the gallery filled to 30
+  and dropped the oldest; rules fired (low conf 15, at edge 13, odd shape 2). Scoring every face
+  every 15th frame: target vs gallery median 0.88 (min 0.11), other person median 0.18 (max 0.29),
+  so the gallery alone overlaps at the extremes; gallery minus negatives gave target >= +0.03 and
+  other <= -0.44, fully separated. Optimistic: the negatives came from the same person seconds
+  earlier. The overlap rule never fired (they never crossed). `--click` picks the target with the
+  module 4 click code (C clears); tested by hand: click A, clear, click B (A scored 0.20 against
+  B's gallery), click A again (0.94-0.97). A new click always starts an empty gallery; keeping the
+  old gallery when the same person is re-clicked is future work, not needed for the demo.
+  Planned after module 10: a simple Streamlit/Gradio page (pick clip or webcam, settings, results).

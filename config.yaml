@@ -6,6 +6,17 @@ face_model: models/face_detection_yunet_2023mar.onnx
 face_conf: 0.8         # face score threshold: ignore faces scoring below this
 face_det_width: 640    # frame is shrunk to this width before detecting (speed vs far-away faces)
 embed_model: models/face_recognition_sface_2021dec.onnx   # SFace: face -> 128 numbers (module 5)
+# Gallery (module 6). Temporary values; the similarity lines are calibrated in module 7.
+gallery_min_conf: 0.85     # clean crop: detector score at least this (stricter than face_conf)
+gallery_max_overlap: 0.1   # clean crop: IoU with any other face below this
+gallery_min_face_px: 80    # clean crop: box at least this tall (own clip: 323-464 px)
+gallery_aspect: [1.0, 1.6] # clean crop: height / width in this range (own clip: 1.14-1.36)
+gallery_add_every: 5       # store at most one embedding every N frames
+gallery_warmup: 3          # entries collected before new ones must agree with the gallery
+gallery_admit_sim: 0.4     # agree = score at least this (different people reached 0.34)
+gallery_top_k: 3           # gallery score = mean of the best k matches
+gallery_max_size: 30       # oldest entry dropped beyond this
+negative_max_size: 20      # other people's faces kept (oldest dropped)
 detector: yolo26n.pt
 det_conf: 0.4          # detector confidence threshold: ignore boxes scoring below this
 det_classes: [0]       # COCO class ids to keep. 0 = person
