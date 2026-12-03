@@ -54,6 +54,10 @@ class Detection:
     y2: float
     conf: float
     cls_id: int
+    # YuNet only: 10 numbers = 5 (x, y) points in ORIGINAL frame pixels, in this order:
+    # right eye, left eye, nose tip, right mouth corner, left mouth corner.
+    # None for YOLO boxes (they have no landmarks). The embedder (module 5) needs them.
+    landmarks: tuple[float, ...] | None = None
 
 
 class YoloProposer:
@@ -122,6 +126,8 @@ class FaceProposer:
                 row[0] / scale, row[1] / scale,
                 (row[0] + row[2]) / scale, (row[1] + row[3]) / scale,
                 float(row[self.SCORE_INDEX]), self.FACE_CLASS_ID,
+                # row[4:14] are the 5 landmarks; divide by `scale` like the box.
+                tuple(v / scale for v in row[4:14]),
             )
             for row in faces.tolist()
         ]

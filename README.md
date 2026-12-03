@@ -15,14 +15,17 @@ and re-enter the frame. Built in small modules, one at a time.
 .venv/bin/python proposer.py                         # draw detector boxes live (see `proposer:` in config.yaml)
 .venv/bin/python tracker.py                          # boxes with persistent IDs (webcam, or --source clips/x.mp4)
 .venv/bin/python select_target.py                    # click a face to make it the green target (SPACE = freeze first, C = clear)
+.venv/bin/python embedder.py --same clips/leave_return.mp4 --other clips/office.mp4   # SFace same/different scores
+.venv/bin/python embedder.py --show clips/leave_return.mp4                            # live score vs the first face
+.venv/bin/python baseline_eigenfaces.py --train clips/two_people_mixkit.mp4 --same clips/leave_return.mp4 --other clips/office.mp4
 ```
 
 Checks (dev tools: `pip install -r requirements-dev.txt`):
 
 ```
-.venv/bin/python -m pytest test_tracker.py test_select_target.py --cov=tracker --cov=select_target --cov-report=term-missing
-.venv/bin/ruff check tracker.py test_tracker.py select_target.py test_select_target.py
-.venv/bin/mypy tracker.py test_tracker.py select_target.py test_select_target.py
+.venv/bin/python -m pytest
+.venv/bin/ruff check tracker.py test_tracker.py select_target.py test_select_target.py embedder.py test_embedder.py baseline_eigenfaces.py test_baseline_eigenfaces.py
+.venv/bin/mypy tracker.py test_tracker.py select_target.py test_select_target.py embedder.py test_embedder.py baseline_eigenfaces.py test_baseline_eigenfaces.py
 ```
 
 Press `q` in the video window to quit.
@@ -85,3 +88,36 @@ Press `q` in the video window to quit.
   Test-only clip: a Mixkit stock clip of two friends in a coffee shop
   (`~/Downloads/mixkit-two-friends-looking-at-the-cell-phone-in-a-coffee-43266-hd-ready.mp4`),
   not in git, license not checked beyond the download page, not used for any evaluation numbers.
+- **Module 5 (embedder.py):** a face becomes 128 numbers (an embedding) with OpenCV's
+  pretrained **SFace** (`face_recognition_sface_2021dec.onnx`, 38,696,353 bytes; I did not
+  train it). `Detection` gained an optional `landmarks` field: YuNet's 5 points (eyes, nose,
+  mouth corners), scaled back to the full frame like the box, so SFace can align each face to
+  112x112 first. YOLO boxes have no landmarks, so the embedder needs `proposer: face`.
+  Embeddings are scaled to length 1 and compared with cosine similarity (1 = same direction).
+  Measured on every 15th frame: my own `leave_return` clip (26 faces of me) against
+  `clips/office.mp4` (64 faces of other people):
+
+  | | pairs | min | p5 | median | p95 | max |
+  |---|---|---|---|---|---|---|
+  | SFace, same person | 325 | 0.30 | 0.36 | 0.79 | 0.90 | 0.95 |
+  | SFace, different people | 1664 | -0.32 | -0.01 | 0.13 | 0.23 | 0.34 |
+  | Eigenfaces, same person | 325 | 0.38 | 0.76 | 0.95 | 1.00 | 1.00 |
+  | Eigenfaces, different people | 1664 | -0.75 | -0.43 | 0.08 | 0.60 | 0.94 |
+
+  **Eigenfaces** (`baseline_eigenfaces.py`) is a from-scratch baseline in NumPy (PCA, 20
+  patterns on 32x32 grey faces), trained on a separate clip (`two_people_mixkit.mp4`, 94 faces
+  of 2 people, never used for scoring). It is unsupervised, so it learns light and pose as much
+  as identity: different people reached 0.94. That is the evidence for using a trained
+  embedder. **First-frame finding:** scoring against the first face seen gave only 0.30-0.41
+  for me; a reference from 1.0 s later gave 0.89-0.90 while visible and 0.72-0.85 after I left
+  and returned. One reference frame is fragile, so the gallery (module 6) must keep several
+  good crops and check new ones against them; a detector-confidence rule alone would not have
+  caught that first frame (0.88). Limits: same-person pairs come from one clip, one camera and
+  one light (optimistic); different people come from one stock clip; the worst same pair (0.30)
+  is below the best different pair (0.34). SFace's documented line 0.363 only colours the
+  `--show` window; the real threshold is calibrated in module 7 from
+  `calibration/scores_sface.json` (not in git). Checks: 16 new pytest tests (10 embedder,
+  6 Eigenfaces, maths on fake data only), ruff clean, mypy clean for the new files.
+  Test-only clip: `clips/office.mp4`, a free Mixkit stock clip of people in an office (Mixkit
+  License, not checked beyond the download page), not in git, used only for these test numbers,
+  not for the module 10 evaluation.

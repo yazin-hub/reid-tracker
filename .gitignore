@@ -5,6 +5,7 @@ __pycache__/
 *.mlpackage
 runs/
 clips/
+calibration/
 .DS_Store
 
 CLAUDE.md
