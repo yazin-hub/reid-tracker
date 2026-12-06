@@ -1,7 +1,8 @@
 # check_setup.py - confirms the environment works before we build anything.
 import sys
-import torch
+
 import cv2
+import torch
 
 print("Python :", sys.version.split()[0])
 print("Torch  :", torch.__version__)
