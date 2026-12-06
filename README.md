@@ -20,6 +20,9 @@ and re-enter the frame. Built in small modules, one at a time.
 .venv/bin/python baseline_eigenfaces.py --train clips/two_people_mixkit.mp4 --same clips/leave_return.mp4 --other clips/office.mp4
 .venv/bin/python gallery.py --source clips/leave_return.mp4                           # watch the target gallery grow
 .venv/bin/python gallery.py --source clips/leave_return.mp4 --no-window --accept-all  # experiment: store every frame
+.venv/bin/python pipeline.py --source clips/leave_return.mp4 --no-window              # modules 1-7: events LOST / RE-LOCKED
+.venv/bin/python pipeline.py --source clips/x.mp4 --click                             # click / SPACE freeze / C clear / Q quit
+.venv/bin/python pipeline.py --source clips/x.mp4 --click --every 2 --min-face-px 40  # 60 fps clip with small faces
 ```
 
 Web app (drone part; `pip install -r requirements-web.txt`), only on this computer:
@@ -34,9 +37,10 @@ Results. Test clips, uploads and the results file (`web-results.json`) live outs
 Checks (dev tools: `pip install -r requirements-dev.txt`):
 
 ```
-.venv/bin/python -m pytest
-.venv/bin/ruff check tracker.py test_tracker.py select_target.py test_select_target.py embedder.py test_embedder.py baseline_eigenfaces.py test_baseline_eigenfaces.py gallery.py test_gallery.py
-.venv/bin/mypy tracker.py test_tracker.py select_target.py test_select_target.py embedder.py test_embedder.py baseline_eigenfaces.py test_baseline_eigenfaces.py gallery.py test_gallery.py
+.venv/bin/python -m pytest                           # all tests, incl. real-clip tests (~2 min, need clips + models)
+.venv/bin/python -m pytest -m "not integration"      # fast tests only (what GitHub CI runs)
+.venv/bin/ruff check .
+.venv/bin/mypy tracker.py test_tracker.py select_target.py test_select_target.py embedder.py test_embedder.py baseline_eigenfaces.py test_baseline_eigenfaces.py gallery.py test_gallery.py state.py verifier.py pipeline.py test_state.py test_verifier.py test_pipeline.py test_pipeline_real.py
 ```
 
 Press `q` in the video window to quit.
@@ -286,3 +290,36 @@ data / train / eval job files.
   127.0.0.1 and DNS rebinding could read the webcam stream: the app now accepts only the
   127.0.0.1/localhost host name and refuses state-changing requests from other origins.
   Results shown on the page are read from a file outside git, never typed into the HTML.
+- **Module 7 (state.py, verifier.py, pipeline.py):** re-link after leaving, and ID-switch checks.
+  `state.py` is a state machine (IDLE → TRACKING → LOST → SEARCHING → CONFIRMING → TRACKING).
+  While the target's ID is gone, every face is scored: gallery similarity − 0.5 × similarity to
+  the negative gallery. A face gets a vote only if it scores ≥ `lock_sim` and beats the runner-up
+  by 0.10; the same track ID must win 3 of the last 5 checks to be RE-LOCKED. Search starts as
+  soon as the ID disappears, not after `track_buffer`, because ByteTrack gives a new ID even
+  within 30 frames when a face comes back at a different spot. If the old ID comes back on its
+  own it is RECOVERED (no face check). `verifier.py` (ported from `reference/`, made immutable)
+  checks the target while tracking: RISKY while it overlaps another face (no judging, no
+  storing: the crop holds two faces), a forced check right after the overlap ends (rival
+  matching better by 0.05 → SUSPECT), and otherwise SUSPECT after 3 low checks in a row. Fix
+  over the reference: the forced check waits for a readable face instead of being dropped. On
+  SUSPECT the ID is dropped and `gallery.purge_since` now removes target entries **and
+  negatives** stored since the crossing (after an unnoticed swap the real target may have been
+  stored as a negative). The gallery only grows while TRACKING with verdict OK.
+  Thresholds (temporary until own crossing/lookalike clips): calibration said strangers ≤ 0.336.
+  Own `leave_return`: RE-LOCKED twice (new IDs), returning score 0.84-0.85, 3 frames to re-lock.
+  Stranger checks with my gallery: `office.mp4` max 0.333. A crowd clip with 40-60 px faces
+  pushed the best stranger to 0.449 (0.322 after the negative penalty; target never below 0.759),
+  so `lock_sim` = **0.50** (first re-lock 2 frames later than at 0.45). `drift_thresh` 0.40 is lower
+  on purpose (harder to become the target than to stay it).
+  Crowd clip findings: 31 faces/frame, median 37 px, only 7 of 22,042 faces ≥ 80 px, so the
+  gallery stayed empty: the overlay now says UNVERIFIED instead of OK. SFace on 30 faces costs
+  ~470 ms, so the timeline only scores the target; `--every N` skips frames; the window fits the
+  screen; clicks within 30 px of a small face count; SPACE freeze (module 4) is wired in.
+  Checks: 95 tests: fake-number unit tests (state 18, verifier 9, pipeline 6, +1 gallery purge;
+  state and verifier 100% covered) and 5 **real** tests (`test_pipeline_real.py`: full pipeline on
+  real clips, marked `integration`, skipped on CI because face clips and models stay out of
+  this public repo; run locally before merging). pipeline.py 73% (window/keys hand-tested).
+  **Not tested: two people crossing on real video (RISKY → SUSPECT → re-lock), two_people
+  return demo, lookalike, lighting change, threshold sweep, live webcam with `pipeline.py`.**
+  Test-only stock clip: `clips/street.mp4` (vertical 1080×1920, 60 fps crowd), source and
+  licence not confirmed (file name suggests Pexels), not in git, not used for evaluation numbers.
