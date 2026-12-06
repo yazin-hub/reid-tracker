@@ -10,9 +10,12 @@ WHAT IT DOES
           gallery and state.py votes; RE-LOCKED moves the target to the new ID.
     The gallery only grows while TRACKING + OK, so a search can never pollute it.
     Prints every state change (event log) and a timeline row every 15 frames.
+    Module 8: the window is drawn by render.py; --log writes one CSV row per frame,
+    --snapshots saves a picture on LOST / RE-LOCKED / SUSPECT.
 
 INPUTS
-    config.yaml (all thresholds), --source clip or webcam, optional --click / --target-id
+    config.yaml (all thresholds), --source clip or webcam, optional --click / --target-id,
+    --log runs/x.csv, --snapshots runs/x (runs/ is not in git)
 
 WHAT TO CHECK IF IT BREAKS
     - Never re-locks: look at the timeline scores of the returning face vs lock_sim.
@@ -22,8 +25,10 @@ WHAT TO CHECK IF IT BREAKS
 """
 
 import argparse
+import csv
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -32,6 +37,7 @@ import capture  # module 1
 import embedder  # module 5
 import gallery  # module 6
 import proposer  # module 2
+import render  # module 8
 import select_target  # module 4
 import state  # module 7
 import tracker  # module 3
@@ -41,9 +47,7 @@ from verifier import Verdict
 
 TIMELINE_EVERY = 15  # print one timeline row every N frames
 CLICK_RADIUS_PX = 30  # on-screen: a click this close to a small face still picks it
-TARGET_COLOR = (0, 255, 0)  # green (BGR)
-OTHER_COLOR = (0, 255, 255)  # yellow (BGR)
-TEXT_COLOR = (255, 255, 255)
+MAX_SCORED_FACES = 4  # while tracking, score every face only in small groups (SFace cost)
 
 Face = tuple[int, proposer.Detection]  # (track ID, the detection under that track)
 EmbedFn = Callable[[proposer.Detection], np.ndarray | None]
@@ -188,49 +192,53 @@ def fmt(score: float | None) -> str:
     return "  -  " if score is None else f"{score:5.2f}"
 
 
-def timeline_row(world: World, faces: list[Face], embed: EmbedFn, top_k: int,
-                 seconds: float) -> str:
-    """Scores only the faces that matter: SFace on a 30-face crowd costs ~0.5 s."""
+def face_scores(world: World, faces: list[Face], embed: EmbedFn,
+                top_k: int) -> dict[int, float | None]:
+    """Gallery score per track ID, for the overlay and the log. SFace on a 30-face crowd
+    costs ~0.5 s, so while tracking only the target (and small groups) are scored;
+    while searching every face was already embedded this frame (cached)."""
     mode = world.target.mode
-    if mode is Mode.TRACKING:
-        scored = [f for f in faces if f[0] == world.target.target_id]
-    elif mode is Mode.IDLE:
-        scored = []
-    else:  # searching: these faces were already embedded this frame (cached)
-        scored = faces
-    scores = "  ".join(f"ID{c.track_id}:{fmt(c.target_sim)}"
-                       for c in candidates(scored, world.store, embed, top_k))
-    return (f"{seconds:6.1f}s  {mode.value:10s} target {world.target.target_id}"
-            f"  gallery {len(world.store.positives):2d}  faces {len(faces):2d}  {scores}")
+    if mode is Mode.IDLE or not world.store.positives:
+        return {}
+    if mode is Mode.TRACKING and len(faces) > MAX_SCORED_FACES:
+        faces = [f for f in faces if f[0] == world.target.target_id]
+    return {c.track_id: c.target_sim for c in candidates(faces, world.store, embed, top_k)}
 
 
-def fit_scale(frame: np.ndarray, max_height: int) -> float:
-    """Shrink factor so a tall (phone) video fits on the screen; never enlarge."""
-    return min(1.0, max_height / frame.shape[0])
+def verdict_text(world: World) -> str:
+    if world.verdict is None:
+        return "-"
+    if world.verdict is Verdict.OK and not world.store.positives:
+        return "UNVERIFIED (gallery empty)"  # OK only means "no evidence" here
+    return world.verdict.value
 
 
-def scale_box(det: proposer.Detection, scale: float) -> proposer.Detection:
-    return replace(det, x1=det.x1 * scale, y1=det.y1 * scale,
-                   x2=det.x2 * scale, y2=det.y2 * scale)
+def make_record(world: World, frame_idx: int, seconds: float,
+                scores: dict[int, float | None], event: str) -> render.FrameRecord:
+    target_id = world.target.target_id
+    others = [(tid, s) for tid, s in scores.items() if tid != target_id and s is not None]
+    best_id, best_score = max(others, key=lambda pair: pair[1], default=(None, None))
+    return render.FrameRecord(
+        frame_idx=frame_idx, seconds=seconds, mode=world.target.mode, target_id=target_id,
+        verdict=verdict_text(world), target_score=scores.get(target_id) if target_id is not None else None,
+        best_other_id=best_id, best_other_score=best_score,
+        gallery=len(world.store.positives), negatives=len(world.store.negatives), event=event)
 
 
-def draw(frame: np.ndarray, world: World, faces: list[Face], scale: float) -> np.ndarray:
-    """Shrink first, then draw, so text stays readable on a shrunk tall video."""
-    display = cv2.resize(frame, None, fx=scale, fy=scale) if scale < 1.0 else frame.copy()
+def face_labels(world: World, faces: list[Face],
+                scores: dict[int, float | None]) -> list[render.FaceLabel]:
     locked = world.target.mode is Mode.TRACKING
-    for track_id, det in faces:
-        is_target = locked and track_id == world.target.target_id
-        color = TARGET_COLOR if is_target else OTHER_COLOR
-        gallery.label_face(display, scale_box(det, scale), str(track_id), color)
-    verdict = world.verdict.value if world.verdict else "-"
-    if verdict == Verdict.OK.value and not world.store.positives:
-        verdict = "UNVERIFIED (gallery empty)"  # OK only means "no evidence" here
-    status = (f"{world.target.mode.value}  target {world.target.target_id}  "
-              f"verdict {verdict}  gallery {len(world.store.positives)}")
-    cv2.putText(display, status, (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.6, TEXT_COLOR, 2)
-    cv2.putText(display, "click / SPACE freeze / C clear / Q quit", (10, 55),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.5, TEXT_COLOR, 1)
-    return display
+    return [render.FaceLabel(tid, det, scores.get(tid),
+                             is_target=locked and tid == world.target.target_id)
+            for tid, det in faces]
+
+
+def timeline_row(rec: render.FrameRecord, face_count: int) -> str:
+    other = "" if rec.best_other_id is None else \
+        f"  best other ID{rec.best_other_id}:{fmt(rec.best_other_score)}"
+    return (f"{rec.seconds:6.1f}s  {rec.mode.value:10s} target {rec.target_id}"
+            f"  gallery {rec.gallery:2d}  faces {face_count:2d}"
+            f"  target score {fmt(rec.target_score)}{other}")
 
 
 def pick_face(tracks: list[tracker.Track], point: tuple[int, int],
@@ -298,9 +306,19 @@ def handle_keys(world: World, key: int, display: np.ndarray, tracks: list[tracke
     return new_target(world, picked)
 
 
+def save_snapshot(folder: Path, frame: np.ndarray, labels: list[render.FaceLabel],
+                  rec: render.FrameRecord) -> None:
+    """Full-size picture of the moment, with the overlay, for the README / diagnosis."""
+    path = folder / render.snapshot_name(rec.frame_idx, rec.event)
+    if not cv2.imwrite(str(path), render.draw_overlay(frame, labels, rec, scale=1.0)):
+        print(f"could not save snapshot {path}")
+
+
 def run(source: capture.Source, config: dict, wanted: int | None,
-        show: bool, click: bool, every: int, start: World | None = None) -> Report:
-    """Run the loop. `start` lets a test begin from an existing gallery."""
+        show: bool, click: bool, every: int, start: World | None = None,
+        log_path: Path | None = None, snapshot_dir: Path | None = None) -> Report:
+    """Run the loop. `start` lets a test begin from an existing gallery.
+    `log_path`: one CSV row per processed frame. `snapshot_dir`: a picture per key event."""
     settings = Settings.from_config(config)
     # ByteTrack counts PROCESSED frames, our frame_idx counts VIDEO frames.
     lost_frames = settings.state.lost_frames * every
@@ -319,6 +337,15 @@ def run(source: capture.Source, config: dict, wanted: int | None,
     if click:
         cv2.namedWindow(capture.WINDOW_NAME)
         cv2.setMouseCallback(capture.WINDOW_NAME, clicks.on_mouse)
+    if snapshot_dir is not None:
+        snapshot_dir.mkdir(parents=True, exist_ok=True)
+    log_file = None
+    log = None
+    if log_path is not None:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        log_file = log_path.open("w", newline="")
+        log = csv.writer(log_file)
+        log.writerow(render.CSV_HEADER)
     frame_idx = 0
     try:
         while True:
@@ -344,12 +371,19 @@ def run(source: capture.Source, config: dict, wanted: int | None,
                 events.append(Event(frame_idx, event, world.target.target_id))
                 print(f"{seconds:6.1f}s  frame {frame_idx:5d}  {event:22s} -> "
                       f"{world.target.mode.value} target {world.target.target_id}")
+            scores = face_scores(world, faces, embed, settings.gallery.top_k)
+            rec = make_record(world, frame_idx, seconds, scores, event)
+            labels = face_labels(world, faces, scores)
+            if log is not None:
+                log.writerow(render.to_row(rec))
+            if snapshot_dir is not None and render.should_snapshot(event):
+                save_snapshot(snapshot_dir, frame, labels, rec)
             if frame_idx % TIMELINE_EVERY == 0:
-                print(timeline_row(world, faces, embed, settings.gallery.top_k, seconds))
+                print(timeline_row(rec, len(faces)))
 
             if show:
-                scale = fit_scale(frame, config["display_height"])
-                display = draw(frame, world, faces, scale)
+                scale = render.fit_scale(frame, config["display_height"])
+                display = render.draw_overlay(frame, labels, rec, scale)
                 cv2.imshow(capture.WINDOW_NAME, display)
                 key = cv2.waitKey(delay_ms) & 0xFF
                 if not click and key == capture.QUIT_KEY:
@@ -363,6 +397,9 @@ def run(source: capture.Source, config: dict, wanted: int | None,
     finally:
         cap.release()
         cv2.destroyAllWindows()
+        if log_file is not None:
+            log_file.close()
+            print(f"log: {log_path}")
     print(f"\nend: {world.target.mode.value}, target {world.target.target_id}, "
           f"gallery {len(world.store.positives)}, negatives {len(world.store.negatives)}")
     return Report(tuple(events), world, frame_idx)
@@ -382,6 +419,10 @@ def parse_args() -> argparse.Namespace:
                         help="process every N-th frame (2 = 60 fps clip at 30 fps)")
     parser.add_argument("--min-face-px", type=int, default=None,
                         help="experiment: override gallery_min_face_px (small faces)")
+    parser.add_argument("--log", type=Path, default=None,
+                        help="write one CSV row per frame, e.g. runs/crossing.csv")
+    parser.add_argument("--snapshots", type=Path, default=None,
+                        help="save a picture on LOST / RE-LOCKED / SUSPECT, e.g. runs/crossing")
     return parser.parse_args()
 
 
@@ -391,4 +432,5 @@ if __name__ == "__main__":
     if args.min_face_px is not None:  # new dict, config.yaml untouched
         settings = {**settings, "gallery_min_face_px": args.min_face_px}
     run(capture.load_source(args.source), settings,
-        args.target_id, not args.no_window, args.click, max(1, args.every))
+        args.target_id, not args.no_window, args.click, max(1, args.every),
+        log_path=args.log, snapshot_dir=args.snapshots)

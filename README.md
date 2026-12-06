@@ -23,6 +23,7 @@ and re-enter the frame. Built in small modules, one at a time.
 .venv/bin/python pipeline.py --source clips/leave_return.mp4 --no-window              # modules 1-7: events LOST / RE-LOCKED
 .venv/bin/python pipeline.py --source clips/x.mp4 --click                             # click / SPACE freeze / C clear / Q quit
 .venv/bin/python pipeline.py --source clips/x.mp4 --click --every 2 --min-face-px 40  # 60 fps clip with small faces
+.venv/bin/python pipeline.py --source clips/leave_return.mp4 --log runs/lr.csv --snapshots runs/lr  # module 8: CSV + event pictures
 ```
 
 Web app (drone part; `pip install -r requirements-web.txt`), only on this computer:
@@ -40,7 +41,7 @@ Checks (dev tools: `pip install -r requirements-dev.txt`):
 .venv/bin/python -m pytest                           # all tests, incl. real-clip tests (~2 min, need clips + models)
 .venv/bin/python -m pytest -m "not integration"      # fast tests only (what GitHub CI runs)
 .venv/bin/ruff check .
-.venv/bin/mypy tracker.py test_tracker.py select_target.py test_select_target.py embedder.py test_embedder.py baseline_eigenfaces.py test_baseline_eigenfaces.py gallery.py test_gallery.py state.py verifier.py pipeline.py test_state.py test_verifier.py test_pipeline.py test_pipeline_real.py
+.venv/bin/mypy tracker.py test_tracker.py select_target.py test_select_target.py embedder.py test_embedder.py baseline_eigenfaces.py test_baseline_eigenfaces.py gallery.py test_gallery.py state.py verifier.py pipeline.py test_state.py test_verifier.py test_pipeline.py test_pipeline_real.py render.py test_render.py
 ```
 
 Press `q` in the video window to quit.
@@ -317,9 +318,26 @@ data / train / eval job files.
   screen; clicks within 30 px of a small face count; SPACE freeze (module 4) is wired in.
   Checks: 95 tests: fake-number unit tests (state 18, verifier 9, pipeline 6, +1 gallery purge;
   state and verifier 100% covered) and 5 **real** tests (`test_pipeline_real.py`: full pipeline on
-  real clips, marked `integration`, skipped on CI because face clips and models stay out of
-  this public repo; run locally before merging). pipeline.py 73% (window/keys hand-tested).
+  real clips, marked `integration`, skipped on CI because face clips and models are never put
+  in git; run locally before merging). pipeline.py 73% (window/keys hand-tested).
   **Not tested: two people crossing on real video (RISKY → SUSPECT → re-lock), two_people
   return demo, lookalike, lighting change, threshold sweep, live webcam with `pipeline.py`.**
   Test-only stock clip: `clips/street.mp4` (vertical 1080×1920, 60 fps crowd), source and
   licence not confirmed (file name suggests Pexels), not in git, not used for evaluation numbers.
+- **Module 8 (render.py, 2026-12-06):** debug overlay, per-frame CSV log, event snapshots.
+  Coloured banner (green TRACKING, orange LOST/SEARCHING, yellow CONFIRMING or RISKY, red
+  SUSPECT, grey IDLE; the verdict beats the state so a swap is never missed), a gallery score
+  next to each face (all faces when ≤ 4, else only the target, because SFace costs ~15 ms a face),
+  `--log` writes one row per frame (mode, verdict, target score, best other face, gallery,
+  negatives, event), `--snapshots` saves a full-size picture on LOST / RE-LOCKED / SUSPECT.
+  One `FrameRecord` per frame feeds window, CSV and pictures, so they can never disagree.
+  Pure functions: `draw_overlay` returns a new image. What it showed on leave_return: the
+  re-lock votes frame by frame (0.475, 0.462 below the line, then 0.566 / 0.677 / 0.667 → lock),
+  and that LOST starts ~0.5 s **before** the person leaves (face blurred and turned while walking
+  out, YuNet < `face_conf` 0.8; module 7 did the same at frame 127, its white status text hid it).
+  Possible fixes (later, measured): `face_conf` ~0.5 so ByteTrack's weak-box pass bridges the
+  gap, draw ByteTrack's predicted box dashed, body embedder (OSNet). No grace period: it would
+  only hide the truth. Checks: 9 render tests (black test image), 2 real tests (one CSV row per
+  frame, one snapshot per event), 106 tests total, ruff and mypy clean for the new files.
+  **Not tested: the red SUSPECT banner on real video (needs the crossing clip). pipeline.py is
+  436 lines: split it later.**

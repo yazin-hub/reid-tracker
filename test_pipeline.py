@@ -3,6 +3,7 @@
 import numpy as np
 
 import pipeline
+import render
 import state
 import tracker
 
@@ -12,8 +13,8 @@ FACE = tracker.Track(500, 500, 540, 550, track_id=14, conf=0.9)  # a 40x50 stree
 
 
 def test_tall_video_is_shrunk_to_fit_and_small_video_is_not_enlarged() -> None:
-    assert pipeline.fit_scale(PHONE_FRAME, 850) == 850 / 1920
-    assert pipeline.fit_scale(SMALL_FRAME, 850) == 1.0
+    assert render.fit_scale(PHONE_FRAME, 850) == 850 / 1920
+    assert render.fit_scale(SMALL_FRAME, 850) == 1.0
 
 
 def test_click_inside_the_box_picks_it() -> None:

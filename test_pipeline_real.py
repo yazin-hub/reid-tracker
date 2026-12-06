@@ -5,6 +5,7 @@ happened. Clips and model files are not in git, so each test SKIPS when they are
 missing (e.g. on GitHub CI). Slow (~1-2 min): skip with  pytest -m "not integration".
 """
 
+import csv
 from dataclasses import replace
 from pathlib import Path
 
@@ -12,6 +13,7 @@ import pytest
 
 import pipeline
 import proposer
+import render
 from state import Mode, TargetState
 
 LEAVE_RETURN = "clips/leave_return.mp4"  # own clip: 1 person leaves twice
@@ -33,17 +35,46 @@ def names(report: pipeline.Report) -> list[str]:
 
 
 def run_clip(path: str, config: dict | None = None, every: int = 1,
-             wanted: int | None = None,
-             start: pipeline.World | None = None) -> pipeline.Report:
+             wanted: int | None = None, start: pipeline.World | None = None,
+             log_path: Path | None = None,
+             snapshot_dir: Path | None = None) -> pipeline.Report:
     settings = config if config is not None else proposer.load_config()
     return pipeline.run(path, settings, wanted, show=False, click=False,
-                        every=every, start=start)
+                        every=every, start=start, log_path=log_path,
+                        snapshot_dir=snapshot_dir)
 
 
 @pytest.fixture(scope="module")
-def leave_return() -> pipeline.Report:
-    """Run once, shared by the tests below (it takes a while)."""
-    return run_clip(LEAVE_RETURN)
+def out_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return tmp_path_factory.mktemp("leave_return")
+
+
+@pytest.fixture(scope="module")
+def leave_return(out_dir: Path) -> pipeline.Report:
+    """Run once, shared by the tests below (it takes a while). Also writes the
+    module 8 CSV log and snapshots into a temporary folder."""
+    return run_clip(LEAVE_RETURN, log_path=out_dir / "log.csv",
+                    snapshot_dir=out_dir / "snapshots")
+
+
+@needs(LEAVE_RETURN)
+def test_log_has_one_row_per_frame_and_the_relock_rows(
+        leave_return: pipeline.Report, out_dir: Path) -> None:
+    with (out_dir / "log.csv").open() as f:
+        rows = list(csv.DictReader(f))
+    assert len(rows) == leave_return.frames  # every frame of the clip is logged
+    relocks = [r for r in rows if r["event"] == "RE-LOCKED"]
+    assert [int(r["frame"]) for r in relocks] == \
+        [e.frame_idx for e in leave_return.events if e.name == "RE-LOCKED"]
+    assert all(float(r["target_score"]) >= 0.5 for r in relocks)  # lock_sim
+
+
+@needs(LEAVE_RETURN)
+def test_a_snapshot_is_saved_for_every_key_event(
+        leave_return: pipeline.Report, out_dir: Path) -> None:
+    key_events = [e for e in leave_return.events if render.should_snapshot(e.name)]
+    saved = sorted(p.name for p in (out_dir / "snapshots").glob("*.jpg"))
+    assert saved == sorted(render.snapshot_name(e.frame_idx, e.name) for e in key_events)
 
 
 @needs(LEAVE_RETURN)
