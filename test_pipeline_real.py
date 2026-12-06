@@ -1,0 +1,91 @@
+"""REAL tests: the whole pipeline (YuNet + ByteTrack + SFace) on real clips.
+
+No fakes: these run the same code as `python pipeline.py --no-window` and check what
+happened. Clips and model files are not in git, so each test SKIPS when they are
+missing (e.g. on GitHub CI). Slow (~1-2 min): skip with  pytest -m "not integration".
+"""
+
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+import pipeline
+import proposer
+from state import Mode, TargetState
+
+LEAVE_RETURN = "clips/leave_return.mp4"  # own clip: 1 person leaves twice
+OFFICE = "clips/office.mp4"              # stock, test-only: 2 strangers
+STREET = "clips/street.mp4"              # stock, test-only: crowd, small faces
+MODELS = ["models/face_detection_yunet_2023mar.onnx",
+          "models/face_recognition_sface_2021dec.onnx"]
+
+pytestmark = pytest.mark.integration
+
+
+def needs(*paths: str) -> pytest.MarkDecorator:
+    missing = [p for p in (*paths, *MODELS) if not Path(p).exists()]
+    return pytest.mark.skipif(bool(missing), reason=f"not on this machine: {missing}")
+
+
+def names(report: pipeline.Report) -> list[str]:
+    return [e.name for e in report.events]
+
+
+def run_clip(path: str, config: dict | None = None, every: int = 1,
+             wanted: int | None = None,
+             start: pipeline.World | None = None) -> pipeline.Report:
+    settings = config if config is not None else proposer.load_config()
+    return pipeline.run(path, settings, wanted, show=False, click=False,
+                        every=every, start=start)
+
+
+@pytest.fixture(scope="module")
+def leave_return() -> pipeline.Report:
+    """Run once, shared by the tests below (it takes a while)."""
+    return run_clip(LEAVE_RETURN)
+
+
+@needs(LEAVE_RETURN)
+def test_target_is_relocked_after_each_return(leave_return: pipeline.Report) -> None:
+    assert names(leave_return).count("RE-LOCKED") == 2
+    relocked_ids = [e.target_id for e in leave_return.events if e.name == "RE-LOCKED"]
+    assert len(set(relocked_ids)) == 2  # a NEW track ID each time, both re-linked
+
+
+@needs(LEAVE_RETURN)
+def test_every_relock_comes_after_a_loss(leave_return: pipeline.Report) -> None:
+    events = names(leave_return)
+    for i, name in enumerate(events):
+        if name == "RE-LOCKED":
+            assert "LOST" in events[:i]
+
+
+@needs(LEAVE_RETURN)
+def test_gallery_fills_and_clip_ends_with_target_gone(leave_return: pipeline.Report) -> None:
+    world = leave_return.world
+    assert len(world.store.positives) == 30   # gallery_max_size
+    assert world.store.negatives == ()        # one person: nobody else to store
+    assert world.target.mode is Mode.LOST     # the clip ends after the last exit
+
+
+@needs(LEAVE_RETURN, OFFICE)
+def test_strangers_never_take_the_target(leave_return: pipeline.Report) -> None:
+    # My gallery from leave_return, then search a clip with only OTHER people.
+    searching = replace(leave_return.world,
+                        target=TargetState(mode=Mode.SEARCHING, lost_since=0))
+    report = run_clip(OFFICE, start=searching)
+    assert "RE-LOCKED" not in names(report)
+    assert report.world.target.target_id is None
+
+
+@needs(STREET)
+def test_crowd_target_is_held_without_switching() -> None:
+    # 31 faces per frame, faces 40-60 px: same settings as the hand run.
+    config = {**proposer.load_config(), "gallery_min_face_px": 40}
+    report = run_clip(STREET, config=config, every=2, wanted=0)
+    assert "RE-LOCKED" not in names(report)          # never moved to someone else
+    assert not any(n.startswith("SUSPECT") for n in names(report))
+    assert report.world.target.target_id == 0
+    assert report.world.target.mode is Mode.TRACKING
+    assert len(report.world.store.positives) == 30
