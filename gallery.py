@@ -203,9 +203,14 @@ def add_negative(
 
 
 def purge_since(gallery: Gallery, frame_idx: int) -> Gallery:
-    """Undo: forget target entries stored at or after frame_idx (module 7 rollback)."""
-    kept = tuple(e for e in gallery.positives if e.frame_idx < frame_idx)
-    return replace(gallery, positives=kept)
+    """Undo: forget everything stored at or after frame_idx (module 7 rollback).
+    Negatives too: after an unnoticed ID swap the REAL target was the "other person"
+    and may have been stored as a negative."""
+    return replace(
+        gallery,
+        positives=tuple(e for e in gallery.positives if e.frame_idx < frame_idx),
+        negatives=tuple(e for e in gallery.negatives if e.frame_idx < frame_idx),
+    )
 
 
 # ---- demo: watch the gallery grow on a clip -------------------------------------------
