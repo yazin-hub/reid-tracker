@@ -1,0 +1,42 @@
+# CI: GitHub runs this on every pull request and on every push to main.
+# A red X on the PR means ruff or a test failed: fix it before merging.
+#
+# Real-clip tests (marked `integration`) do NOT run here: they need my own face
+# clips and the model files, which are kept out of the public repo on purpose.
+# Run the full suite locally before merging:  pytest -q
+
+name: tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11 (same as my Mac)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install the system library OpenCV needs on Linux
+        run: sudo apt-get update && sudo apt-get install -y libgl1
+
+      - name: Install CPU-only PyTorch (CI has no GPU; much smaller download)
+        run: pip install torch==2.15.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Install project + dev dependencies
+        run: pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Lint (ruff)
+        run: ruff check .
+
+      - name: Tests (fast ones; real-clip tests are skipped)
+        run: pytest -q -m "not integration"

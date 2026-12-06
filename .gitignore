@@ -7,6 +7,7 @@ runs/
 clips/
 calibration/
 .DS_Store
+.coverage
 
 CLAUDE.md
 .claude/
