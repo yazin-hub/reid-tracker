@@ -128,6 +128,16 @@ def test_purge_since_removes_entries_from_that_frame_on() -> None:
     assert [e.frame_idx for e in result.positives] == [0]
 
 
+def test_purge_since_also_removes_negatives_stored_after_a_swap() -> None:
+    # After an undetected ID swap the REAL target is "the other person" and gets
+    # stored as a negative. Undo must remove those too, or the search later
+    # penalises the real target for looking like a "known other person".
+    store = gallery.add_negative(gallery.Gallery(), STRANGER, 2, CFG)
+    store = gallery.add_negative(store, ME, 8, CFG)  # stored after the swap at frame 5
+    result = gallery.purge_since(store, 5)
+    assert [e.frame_idx for e in result.negatives] == [2]
+
+
 # ---- negatives ----------------------------------------------------------------------
 
 def test_negative_gallery_is_capped_and_scored_by_best_match() -> None:
