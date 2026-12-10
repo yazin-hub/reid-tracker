@@ -1,0 +1,3 @@
+# Drone extra (D1-D7): GPU training/evaluation runs on Modal.
+# Install: .venv/bin/pip install -r requirements-drone.txt
+modal==1.7.0
