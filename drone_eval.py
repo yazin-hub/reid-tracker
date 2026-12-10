@@ -28,6 +28,8 @@ from dataclasses import dataclass
 
 IOU_HIT = 0.5
 SMALL_PX = 32
+LARGE_PX = 96  # COCO "large" line
+SIZE_BUCKETS = ("small", "medium", "large")
 DEFAULT_CONF = 0.25  # Ultralytics' default prediction threshold
 
 
@@ -87,22 +89,47 @@ def is_small(box: Box) -> bool:
     return math.sqrt(box.area) < SMALL_PX
 
 
-def match_image(gts: Sequence[Box], preds: Sequence[Pred],
-                iou_hit: float = IOU_HIT) -> tuple[list[tuple[float, bool]], list[bool]]:
+def size_bucket(box: Box) -> str:
+    """COCO size groups by sqrt(area): small < 32 px <= medium < 96 px <= large."""
+    side = math.sqrt(box.area)
+    return "small" if side < SMALL_PX else "medium" if side < LARGE_PX else "large"
+
+
+def recall_by_size(images: Sequence[Image], conf: float = DEFAULT_CONF,
+                   iou_hit: float = IOU_HIT) -> dict[str, tuple[int, int]]:
+    """{size group: (drones found, drones in total)} using boxes with confidence >= conf."""
+    counts = {name: [0, 0] for name in SIZE_BUCKETS}
+    for gts, preds in images:
+        _, found = match_pairs(gts, [p for p in preds if p.conf >= conf], iou_hit)
+        for gt, was_found in zip(gts, found, strict=True):
+            counts[size_bucket(gt)][0] += was_found
+            counts[size_bucket(gt)][1] += 1
+    return {name: (f, n) for name, (f, n) in counts.items()}
+
+
+def match_pairs(gts: Sequence[Box], preds: Sequence[Pred],
+                iou_hit: float = IOU_HIT) -> tuple[list[tuple[Pred, bool]], list[bool]]:
     """Greedy matching, highest confidence first.
 
-    Returns ([(conf, is_hit) per prediction, by falling confidence], [found? per real drone]).
+    Returns ([(prediction, is_hit) by falling confidence], [found? per real drone]).
     """
     found = [False] * len(gts)
-    hits: list[tuple[float, bool]] = []
+    pairs: list[tuple[Pred, bool]] = []
     for pred in sorted(preds, key=lambda p: p.conf, reverse=True):
         free = [(iou(pred.box, gt), i) for i, gt in enumerate(gts) if not found[i]]
         best_iou, best_i = max(free, default=(0.0, -1))
         is_hit = best_iou >= iou_hit
         if is_hit:
             found[best_i] = True
-        hits.append((pred.conf, is_hit))
-    return hits, found
+        pairs.append((pred, is_hit))
+    return pairs, found
+
+
+def match_image(gts: Sequence[Box], preds: Sequence[Pred],
+                iou_hit: float = IOU_HIT) -> tuple[list[tuple[float, bool]], list[bool]]:
+    """Like match_pairs, but only (conf, is_hit) per prediction (what AP and P/R need)."""
+    pairs, found = match_pairs(gts, preds, iou_hit)
+    return [(p.conf, hit) for p, hit in pairs], found
 
 
 def average_precision(hits: list[tuple[float, bool]], n_gt: int) -> float:
