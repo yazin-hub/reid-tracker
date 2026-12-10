@@ -59,3 +59,28 @@ def find_voc_split(root: Path, split: str) -> Path:
     if len(candidates) > 1:
         raise ValueError(f"{len(candidates)} img/+xml/ folders for '{split}': {candidates}")
     return candidates[0]
+
+
+def copy_parallel(src: Path, dst: Path, parts: list[str], workers: int = 64) -> int:
+    """Copy the listed files/folders (relative to src) to dst with many reads at once.
+
+    A Modal Volume fetches each file over the network (~0.25 s each, ~4 files/s one by one);
+    64 reads in parallel overlap that waiting. Returns the number of files copied.
+    """
+    import shutil
+    from concurrent.futures import ThreadPoolExecutor
+
+    files: list[Path] = []
+    for part in parts:
+        path = src / part
+        if path.is_file():
+            files.append(path)
+        elif path.is_dir():
+            files += [p for p in path.rglob("*") if p.is_file()]
+        else:
+            raise FileNotFoundError(f"not found: {path}")
+    for folder in {(dst / f.relative_to(src)).parent for f in files}:
+        folder.mkdir(parents=True, exist_ok=True)
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        list(pool.map(lambda f: shutil.copyfile(f, dst / f.relative_to(src)), files))
+    return len(files)

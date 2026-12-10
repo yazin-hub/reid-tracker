@@ -23,7 +23,7 @@ Plain Python, no Ultralytics: unit-tested on the Mac, imported on Modal.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 IOU_HIT = 0.5
@@ -120,6 +120,39 @@ def average_precision(hits: list[tuple[float, bool]], n_gt: int) -> float:
     return sum((recalls[i] - recalls[i - 1]) * precisions[i] for i in range(1, len(recalls)))
 
 
+def label_text_to_boxes(text: str, width: int, height: int) -> list[Box]:
+    """A whole YOLO label file -> pixel boxes (empty file = background image = [])."""
+    return [yolo_line_to_box(line, width, height) for line in text.splitlines() if line.strip()]
+
+
+def image_key(path: str) -> str:
+    """'.../images/val/00001.jpg' -> 'val/00001'. The split is part of the key because
+    val and test BOTH contain an 00001.jpg."""
+    split, name = path.strip().rsplit("/", 2)[-2:]
+    return f"{split}/{name.rsplit('.', 1)[0]}"
+
+
+def image_keys_from_list(text: str) -> set[str]:
+    """Keys of the images in a YOLO list file (one './images/<split>/<stem>.jpg' per line)."""
+    return {image_key(line) for line in text.splitlines() if line.strip()}
+
+
+def score_sets(gts: Mapping[str, Sequence[Box]], preds: Mapping[str, Sequence[Pred]],
+               sets: Mapping[str, set[str]], conf: float = DEFAULT_CONF,
+               iou_hit: float = IOU_HIT) -> dict[str, Scores]:
+    """Scores per named subset of images (e.g. val / val_clean) from ONE set of predictions.
+
+    An image with no entry in `preds` had no boxes; an unknown stem is an error (never skip).
+    """
+    out = {}
+    for name, stems in sets.items():
+        unknown = stems - gts.keys()
+        if unknown:
+            raise KeyError(f"{name}: no labels for {sorted(unknown)[:5]}")
+        out[name] = evaluate([(gts[s], preds.get(s, [])) for s in sorted(stems)], conf, iou_hit)
+    return out
+
+
 def evaluate(images: Sequence[Image], conf: float = DEFAULT_CONF,
              iou_hit: float = IOU_HIT) -> Scores:
     """Scores for a whole set. P/R/small-R use boxes with conf >= `conf`; AP50 uses all boxes."""
@@ -139,3 +172,19 @@ def evaluate(images: Sequence[Image], conf: float = DEFAULT_CONF,
         ap50=average_precision(all_hits, n_gt),
         n_gt=n_gt, n_small=n_small, n_pred=n_pred, tp=tp,
     )
+
+
+def scores_table(results: Mapping[str, Mapping[str, Mapping[str, float | int | None]]]) -> str:
+    """Markdown table: one row per (model, set). Input = {model: {set: Scores as a dict}}."""
+
+    def fmt(v: float | None) -> str:
+        return "-" if v is None else f"{v:.3f}"
+
+    rows = ["| model | set | AP50 | precision | recall | small recall | drones | small |",
+            "|---|---|---|---|---|---|---|---|"]
+    for model, sets in results.items():
+        for name, s in sets.items():
+            rows.append(f"| {model} | {name} | {fmt(s['ap50'])} | {fmt(s['precision'])} | "
+                        f"{fmt(s['recall'])} | {fmt(s['small_recall'])} | {s['n_gt']} | "
+                        f"{s['n_small']} |")
+    return "\n".join(rows) + "\n"
