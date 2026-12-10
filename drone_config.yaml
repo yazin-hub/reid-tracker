@@ -18,3 +18,11 @@ baseline:
     test_clean: test_clean.txt
 
 # GPU type and timeouts live in modal_drone.py (they are infrastructure, not the ruler).
+
+train:
+  models: [yolo26n.pt, yolo26s.pt, rtdetr-l.pt]   # start from COCO weights (fine-tuning)
+  imgsz: 640                # same as the baseline; 1280 is a later, measured experiment
+  batch: 16                 # Ultralytics default
+  workers: 8                # data-loading processes (the Modal job gets 8 CPUs)
+  quick_fraction: 0.25      # quick check: 1 epoch on a quarter of train
+  planned_epochs: [50, 100] # estimated in the quick check, decided afterwards

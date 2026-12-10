@@ -84,3 +84,24 @@ def copy_parallel(src: Path, dst: Path, parts: list[str], workers: int = 64) -> 
     with ThreadPoolExecutor(max_workers=workers) as pool:
         list(pool.map(lambda f: shutil.copyfile(f, dst / f.relative_to(src)), files))
     return len(files)
+
+
+def link_subset(src: Path, dst: Path, per_split: dict[str, int]) -> int:
+    """Tiny copy of a YOLO dataset for free smoke tests: the first n images per split (+ their
+    labels), as HARD LINKS (no extra disk). Returns the number of images linked."""
+    import os
+
+    count = 0
+    for split, n in per_split.items():
+        for kind in ("images", "labels"):
+            (dst / kind / split).mkdir(parents=True, exist_ok=True)
+        for image in sorted((src / "images" / split).glob("*.jpg"))[:n]:
+            label = src / "labels" / split / f"{image.stem}.txt"
+            if not label.is_file():
+                raise FileNotFoundError(f"no label for {image}")
+            for source, target in ((image, dst / "images" / split / image.name),
+                                   (label, dst / "labels" / split / label.name)):
+                if not target.exists():
+                    os.link(source, target)
+            count += 1
+    return count

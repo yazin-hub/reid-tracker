@@ -18,6 +18,7 @@ baseline (GPU L4)
 USAGE
     .venv/bin/modal run --detach modal_drone.py::prepare_dut
     .venv/bin/modal run --detach modal_drone.py::baseline
+    .venv/bin/modal run --detach modal_drone.py::quickcheck
 """
 
 from __future__ import annotations
@@ -58,7 +59,8 @@ gpu_image = (
     modal.Image.debian_slim(python_version="3.11")
     .apt_install("libgl1", "libglib2.0-0")  # OpenCV needs these on Debian
     .pip_install(f"ultralytics=={ULTRALYTICS_VERSION}")
-    .add_local_python_source("convert_voc", "drone_data", "drone_eval", "drone_baseline")
+    .add_local_python_source("convert_voc", "drone_data", "drone_eval", "drone_baseline",
+                             "drone_train")
 )
 
 
@@ -173,3 +175,59 @@ def baseline() -> None:
     print(table)
     print(f"saved {run_dir}/table.md and scores.json (boxes stay on the Volume; "
           f"download into {run_dir}/boxes for drone_viz.py)")
+
+
+QUICKCHECK_TIMEOUT_S = 40 * 60  # hard stop for all 3 models together
+DOLLARS_PER_HOUR_L4 = 1.0  # L4 $0.74/h + 8 CPUs + memory, approx. (modal.com/pricing, 2026-12-11)
+
+
+@app.function(image=gpu_image, gpu=BASELINE_GPU, cpu=8, memory=16384,
+              volumes={VOLUME_ROOT: volume}, timeout=QUICKCHECK_TIMEOUT_S)
+def run_quickcheck(cfg_t: dict) -> dict:
+    """Stage the dataset on local disk, then 1 epoch on a fraction of train per model."""
+    import time
+
+    from drone_data import copy_parallel
+    from drone_train import quick_check, write_data_yaml
+
+    local = Path("/tmp/dut-yolo")
+    parts = [f"{kind}/{s}" for s in SPLITS for kind in ("images", "labels")]
+    start = time.perf_counter()
+    n = copy_parallel(DATASET_ON_VOLUME, local, parts)
+    print(f"staged {n} files on local disk in {time.perf_counter() - start:.0f} s", flush=True)
+    return quick_check(cfg_t, write_data_yaml(local), Path("/tmp/runs"))
+
+
+@app.local_entrypoint()
+def quickcheck() -> None:
+    """Runs on the Mac: quick check on Modal, then the full-run cost table, saved outside git."""
+    import json
+    from datetime import date
+
+    import yaml  # type: ignore[import-untyped]
+
+    from drone_train import estimate_run
+
+    cfg_t = yaml.safe_load(CONFIG_PATH.read_text())["train"]
+    results = run_quickcheck.remote(cfg_t)
+    rows = ["| model | 1/4 epoch train s | val s | GPU GB | AP50 after 1/4 epoch | "
+            + " | ".join(f"{e} epochs (h, $)" for e in cfg_t["planned_epochs"]) + " |",
+            "|---|---|---|---|---|" + "---|" * len(cfg_t["planned_epochs"])]
+    for model, r in results.items():
+        cost = [estimate_run(r["train_s"], cfg_t["quick_fraction"], r["val_s"], e,
+                             DOLLARS_PER_HOUR_L4) for e in cfg_t["planned_epochs"]]
+        rows.append(f"| {model} | {r['train_s']} | {r['val_s']} | {r['gpu_gb']} | "
+                    f"{r['ap50_after_quick']} | "
+                    + " | ".join(f"{h:.1f} h, ${d:.2f}" for h, d in cost) + " |")
+    table = "\n".join(rows) + "\n"
+    run_dir = RESULTS_DIR / f"02-quickcheck-{date.today().isoformat()}"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "results.json").write_text(json.dumps({"config": cfg_t, "results": results,
+                                                      "dollars_per_hour": DOLLARS_PER_HOUR_L4},
+                                                     indent=2))
+    (run_dir / "table.md").write_text(
+        f"# Quick check: 1 epoch on {cfg_t['quick_fraction']:.0%} of train, L4, "
+        f"{date.today()}\n\nEstimates assume validation every epoch and "
+        f"${DOLLARS_PER_HOUR_L4}/h.\n\n{table}")
+    print(table)
+    print(f"saved {run_dir}")
