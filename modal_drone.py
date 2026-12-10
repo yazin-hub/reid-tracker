@@ -163,12 +163,13 @@ def baseline() -> None:
     results = run_baseline.remote(cfg)
     speeds = {m: r.pop("_speed") for m, r in results.items()}
     table = scores_table(results)
-    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    stem = RESULTS_DIR / f"baseline-{date.today().isoformat()}"
-    stem.with_suffix(".json").write_text(json.dumps(
+    run_dir = RESULTS_DIR / f"baseline-{date.today().isoformat()}"  # one folder per run
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "scores.json").write_text(json.dumps(
         {"config": cfg, "results": results, "speed_on_modal_l4": speeds}, indent=2))
-    stem.with_suffix(".md").write_text(
+    (run_dir / "table.md").write_text(
         f"# Baseline (untrained, class-agnostic), {date.today()}\n\n{table}\n"
         f"Speed on Modal L4 (NOT the Mac): {speeds}\n")
     print(table)
-    print(f"saved {stem}.md and .json")
+    print(f"saved {run_dir}/table.md and scores.json (boxes stay on the Volume; "
+          f"download into {run_dir}/boxes for drone_viz.py)")
