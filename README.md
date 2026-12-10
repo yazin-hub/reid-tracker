@@ -32,6 +32,33 @@ Checks (dev tools: `pip install -r requirements-dev.txt`):
 
 Press `q` in the video window to quit.
 
+## Drone extra (DUT Anti-UAV)
+
+Fine-tune a detector for drones in the sky seen from the ground, then reuse the tracker.
+Data: [DUT Anti-UAV](https://github.com/wangdongdut/DUT-Anti-UAV) (Apache-2.0; Zhao et al.,
+"Vision-based Anti-UAV Detection and Tracking", IEEE T-ITS 2022), kept outside git in
+`~/Desktop/omokai/dut-dataset/{train,val,test}/{img,xml}` (5200 / 2600 / 2200 images).
+
+```
+.venv/bin/python convert_voc.py      # D2: VOC XML -> YOLO labels in ~/Desktop/omokai/dut-yolo (+ data.yaml)
+.venv/bin/python -m pytest test_convert_voc.py
+```
+
+- **D1 (data check):** one class `UAV`; drones are tiny (median 31 px on mostly 1920x1080,
+  52% under 32 px in train/val); the **test split has bigger drones** (median 41 px, 38% under
+  32 px), so small-drone recall is reported separately. Plan: untrained YOLO nano / small /
+  RT-DETR on test (any box on the drone counts), fine-tune on train, choose on val, report
+  test once; 640 vs 1280 input; GPU on Modal.
+- **D2 (convert_voc.py):** XML pixel corners -> YOLO `class xc yc w h` as fractions, so the
+  labels stay right at any input size. Boxes 1 px past the edge are clamped (train 16, val 7,
+  test 9), one zero-size box is dropped (val/00991), images without a drone get an empty
+  label file. Raw data is never changed: images are hard links (0 extra disk), labels ~50 MB.
+  Checks: 10 tests (hand-calculated lines from real files, clamping, empty, unknown class,
+  hard links, raw data untouched, re-run safe), ruff + mypy clean; boxes drawn back from the
+  YOLO files land on the drones (incl. 5 drones in one image and a drone in front of trees).
+  Found: label noise (train/00155: a drone cut off at the top edge is not labelled), so false
+  alarms are checked by eye before counting them.
+
 ## Decision log
 
 - **Module 0 (setup):** Python venv, Apple Silicon so PyTorch uses MPS instead of CUDA.
