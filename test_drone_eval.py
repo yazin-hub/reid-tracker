@@ -12,8 +12,11 @@ from drone_eval import (
     is_small,
     label_text_to_boxes,
     match_image,
+    match_pairs,
+    recall_by_size,
     score_sets,
     scores_table,
+    size_bucket,
     yolo_line_to_box,
 )
 
@@ -185,3 +188,27 @@ def test_scores_table_one_row_per_model_and_set():
     lines = table.splitlines()
     assert lines[0].startswith("| model | set |")
     assert lines[2] == "| yolo26n.pt | val | 0.125 | 0.500 | 0.250 | - | 8 | 0 |"
+
+
+# ---------- size groups (for fair comparisons and charts) ----------
+
+
+@pytest.mark.parametrize("side, bucket", [(31, "small"), (32, "medium"), (95, "medium"),
+                                          (96, "large")])
+def test_size_bucket_coco_lines(side, bucket):
+    assert size_bucket(Box(0, 0, side, side)) == bucket
+
+
+def test_recall_by_size_counts_found_and_total_per_group():
+    small, big = Box(0, 0, 10, 10), Box(100, 100, 300, 300)
+    images = [([small, big], [Pred(big, 0.9)]), ([small], [Pred(small, 0.1)])]
+    out = recall_by_size(images, conf=0.25)  # the 0.1 box is below the threshold
+    assert out == {"small": (0, 2), "medium": (0, 0), "large": (1, 1)}
+
+
+def test_match_pairs_returns_which_box_hit():
+    drone = Box(0, 0, 10, 10)
+    good, bad = Pred(drone, 0.5), Pred(Box(50, 50, 60, 60), 0.9)
+    pairs, found = match_pairs([drone], [good, bad])
+    assert pairs == [(bad, False), (good, True)]  # highest confidence first
+    assert found == [True]
