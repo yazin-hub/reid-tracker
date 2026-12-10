@@ -41,7 +41,8 @@ Data: [DUT Anti-UAV](https://github.com/wangdongdut/DUT-Anti-UAV) (Apache-2.0; Z
 
 ```
 .venv/bin/python convert_voc.py      # D2: VOC XML -> YOLO labels in ~/Desktop/omokai/dut-yolo (+ data.yaml)
-.venv/bin/python -m pytest test_convert_voc.py
+.venv/bin/python dataset_report.py   # D2b: whole-dataset report -> ~/Desktop/omokai/reid-experiments/dut-report
+.venv/bin/python -m pytest test_convert_voc.py test_dataset_report.py
 ```
 
 - **D1 (data check):** one class `UAV`; drones are tiny (median 31 px on mostly 1920x1080,
@@ -58,6 +59,19 @@ Data: [DUT Anti-UAV](https://github.com/wangdongdut/DUT-Anti-UAV) (Apache-2.0; Z
   YOLO files land on the drones (incl. 5 drones in one image and a drone in front of trees).
   Found: label noise (train/00155: a drone cut off at the top edge is not labelled), so false
   alarms are checked by eye before counting them.
+- **D2b (dataset_report.py):** code looks at all 10,000 images, eyes check what it flags.
+  dHash fingerprints (64 bits: 9x8 grey, "brighter than the right neighbour?") find each
+  val/test image's closest train image. **Leakage: 85% of val and 67% of test have a
+  near-identical train frame (<= 5 of 64 bits), and 64% of test match a val frame**: the
+  official split cuts through videos (seven consecutive test frames matched train frames of
+  the same scene). Checked by eye: <= 5 bits = same scene; around 6 bits plain-sky pictures
+  start to fool the fingerprint. Decision: keep the official split (comparable with papers)
+  and ALSO report a **clean** subset (> 10 bits from every train image: val 296, test 539),
+  choose models on val + clean val, and add an external test (Anti-UAV300 RGB videos, split
+  by video, never trained on). Also: drones sit mostly in the frame centre (camera followed
+  them; YOLO's mosaic augmentation helps), brightness is similar in all splits, 7 boxes
+  thinner than 1:5. Checks: 7 tests (fingerprint stable / brightness-proof / mirror is far,
+  nearest match, counting, box table maths, odd shapes); runs in ~30 s on the Mac.
 
 ## Decision log
 
