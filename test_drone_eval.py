@@ -2,7 +2,20 @@
 
 import pytest
 
-from drone_eval import Box, Pred, evaluate, iou, is_small, match_image, yolo_line_to_box
+from drone_eval import (
+    Box,
+    Pred,
+    evaluate,
+    image_key,
+    image_keys_from_list,
+    iou,
+    is_small,
+    label_text_to_boxes,
+    match_image,
+    score_sets,
+    scores_table,
+    yolo_line_to_box,
+)
 
 # ---------- IoU: the numbers worked out by hand in the session ----------
 
@@ -124,3 +137,51 @@ def test_evaluate_no_small_drones_gives_none():
 def test_evaluate_no_drones_at_all():
     s = evaluate([_image([], [])])
     assert (s.recall, s.ap50, s.n_gt) == (0.0, 0.0, 0)
+
+
+# ---------- helpers for the baseline job ----------
+
+
+def test_label_text_to_boxes_handles_empty_and_multi_line():
+    assert label_text_to_boxes("", 100, 100) == []
+    boxes = label_text_to_boxes("0 0.5 0.5 0.1 0.1\n0 0.2 0.2 0.1 0.1\n", 100, 100)
+    assert len(boxes) == 2
+
+
+def test_image_keys_from_list_keeps_the_split():
+    # val and test BOTH have 00001.jpg, so the key must include the split
+    text = "./images/val/00001.jpg\n./images/test/00001.jpg\n\n"
+    assert image_keys_from_list(text) == {"val/00001", "test/00001"}
+
+
+def test_image_key_from_path():
+    assert image_key("/data/dut-yolo/images/test/00042.jpg") == "test/00042"
+
+
+def test_score_sets_scores_each_named_subset():
+    drone = Box(0, 0, 10, 10)
+    gts = {"a": [drone], "b": [drone]}
+    preds = {"a": [Pred(drone, 0.9)], "b": []}  # found in a, missed in b
+    out = score_sets(gts, preds, {"all": {"a", "b"}, "clean": {"a"}})
+    assert out["all"].recall == 0.5
+    assert out["clean"].recall == 1.0
+
+
+def test_score_sets_image_without_predictions_counts_as_empty():
+    gts = {"a": [Box(0, 0, 10, 10)]}
+    out = score_sets(gts, {}, {"all": {"a"}})
+    assert out["all"].recall == 0.0
+
+
+def test_score_sets_rejects_unknown_stem():
+    with pytest.raises(KeyError, match="zzz"):
+        score_sets({"a": []}, {}, {"all": {"a", "zzz"}})
+
+
+def test_scores_table_one_row_per_model_and_set():
+    s = {"precision": 0.5, "recall": 0.25, "small_recall": None, "ap50": 0.125,
+         "n_gt": 8, "n_small": 0, "n_pred": 4, "tp": 2}
+    table = scores_table({"yolo26n.pt": {"val": s}})
+    lines = table.splitlines()
+    assert lines[0].startswith("| model | set |")
+    assert lines[2] == "| yolo26n.pt | val | 0.125 | 0.500 | 0.250 | - | 8 | 0 |"

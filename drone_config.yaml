@@ -1,0 +1,20 @@
+# Drone detector settings. LOCKED for the baseline: the later Anti-UAV baseline must reuse
+# exactly these values, so before/after numbers are measured with the same ruler.
+# Change only with a reason, and write the reason in the README decision log.
+
+ultralytics: "8.4.220"      # same version on the Mac and on Modal
+
+baseline:
+  models: [yolo26n.pt, yolo26s.pt, rtdetr-l.pt]   # untrained COCO weights
+  imgsz: 640                # Ultralytics default input size
+  predict_conf: 0.001       # keep (almost) every box so AP50 sees the whole curve
+  max_det: 100              # boxes per image (DUT has 1-2 drones per image)
+  agnostic_nms: true        # "bird" + "airplane" on one drone = one box, not two
+  score_conf: 0.25          # precision / recall / small recall use boxes >= this
+  iou_hit: 0.5              # a box counts as a hit at IoU >= 0.5
+  splits: [val, test]       # predicted once each; clean subsets scored from the same boxes
+  subsets:
+    val_clean: val_clean.txt
+    test_clean: test_clean.txt
+
+# GPU type and timeouts live in modal_drone.py (they are infrastructure, not the ruler).

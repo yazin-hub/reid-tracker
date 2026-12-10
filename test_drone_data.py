@@ -73,3 +73,25 @@ def test_find_voc_split_fails_clearly_when_missing(tmp_path):
     (tmp_path / "train" / "img").mkdir(parents=True)  # no xml folder
     with pytest.raises(FileNotFoundError, match="train"):
         find_voc_split(tmp_path, "train")
+
+
+def test_copy_parallel_copies_only_requested_folders(tmp_path):
+    from drone_data import copy_parallel
+
+    src, dst = tmp_path / "src", tmp_path / "dst"
+    for rel in ("images/val/1.jpg", "images/val/2.jpg", "labels/val/1.txt",
+                "images/train/9.jpg", "val_clean.txt"):
+        (src / rel).parent.mkdir(parents=True, exist_ok=True)
+        (src / rel).write_text(rel)
+    n = copy_parallel(src, dst, ["images/val", "labels/val", "val_clean.txt"], workers=4)
+    assert n == 4
+    assert (dst / "images/val/2.jpg").read_text() == "images/val/2.jpg"
+    assert (dst / "val_clean.txt").exists()
+    assert not (dst / "images/train").exists()  # train is not needed for the baseline
+
+
+def test_copy_parallel_fails_on_missing_source(tmp_path):
+    from drone_data import copy_parallel
+
+    with pytest.raises(FileNotFoundError, match="nope"):
+        copy_parallel(tmp_path, tmp_path / "dst", ["nope"])

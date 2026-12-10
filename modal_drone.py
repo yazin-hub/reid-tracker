@@ -1,5 +1,6 @@
 """modal_drone.py - drone steps that need the cloud (Modal). Kept THIN on purpose: the logic
-lives in tested Mac modules (convert_voc.py, drone_data.py); this file only wires them up.
+lives in tested Mac modules (convert_voc.py, drone_data.py, drone_eval.py); this file only
+wires them up.
 
 prepare_dut (CPU only, no GPU)
     Downloads the official DUT Anti-UAV detection zips from Google Drive straight to Modal,
@@ -8,8 +9,15 @@ prepare_dut (CPU only, no GPU)
     label fingerprint with its own copy: equal fingerprint = identical dataset.
     Why not upload from the Mac: the home connection dropped twice during 1.4 GB uploads.
 
+baseline (GPU L4)
+    The "BEFORE" numbers: the untrained COCO models from drone_config.yaml predict once on DUT
+    val + test; drone_eval.py scores val, val_clean, test, test_clean class-agnostically.
+    Scores -> ~/Desktop/omokai/reid-experiments/drone-results/ (outside git); raw boxes stay
+    on the Volume (/data/results/baseline/) for failure analysis later.
+
 USAGE
-    .venv/bin/modal run modal_drone.py::prepare_dut
+    .venv/bin/modal run --detach modal_drone.py::prepare_dut
+    .venv/bin/modal run --detach modal_drone.py::baseline
 """
 
 from __future__ import annotations
@@ -25,6 +33,10 @@ VOLUME_ROOT = "/data"
 DATASET_ON_VOLUME = Path(VOLUME_ROOT) / "dut-yolo"
 LOCAL_DATASET = Path("~/Desktop/omokai/dut-yolo").expanduser()
 PREPARE_TIMEOUT_S = 30 * 60  # hard stop: a stuck download can never run up a bill
+CONFIG_PATH = Path(__file__).with_name("drone_config.yaml")
+RESULTS_DIR = Path("~/Desktop/omokai/reid-experiments/drone-results").expanduser()
+BASELINE_GPU = "L4"  # 24 GB, cheapest modern NVIDIA on Modal; inference only
+BASELINE_TIMEOUT_S = 45 * 60  # hard stop for all 3 models together
 
 # Official DUT-Anti-UAV detection zips (github.com/wangdongdut/DUT-Anti-UAV, Apache-2.0).
 DUT_DRIVE_IDS = {
@@ -40,6 +52,13 @@ cpu_image = (
     modal.Image.debian_slim(python_version="3.11")
     .pip_install("gdown==5.2.0")
     .add_local_python_source("convert_voc", "drone_data")
+)
+ULTRALYTICS_VERSION = "8.4.220"  # must match drone_config.yaml (checked in baseline())
+gpu_image = (
+    modal.Image.debian_slim(python_version="3.11")
+    .apt_install("libgl1", "libglib2.0-0")  # OpenCV needs these on Debian
+    .pip_install(f"ultralytics=={ULTRALYTICS_VERSION}")
+    .add_local_python_source("convert_voc", "drone_data", "drone_eval", "drone_baseline")
 )
 
 
@@ -104,3 +123,52 @@ def prepare_dut() -> None:
     print("IDENTICAL to the Mac dataset" if same else "DIFFERENT from the Mac dataset - check!")
     if not same:
         raise SystemExit(1)
+
+
+@app.function(image=gpu_image, gpu=BASELINE_GPU, cpu=4, volumes={VOLUME_ROOT: volume},
+              timeout=BASELINE_TIMEOUT_S)
+def run_baseline(cfg: dict) -> dict:
+    """Each untrained model predicts ONCE on val + test; all four sets are scored from that."""
+    import time
+
+    from drone_baseline import run_models
+    from drone_data import copy_parallel
+
+    # Volume reads one file at a time are ~4 images/s (measured 2026-12-11): stage the needed
+    # files on the container's local disk first, 64 reads in parallel, then predict from there.
+    b, local = cfg["baseline"], Path("/tmp/dut-yolo")
+    parts = [f"{kind}/{s}" for s in b["splits"] for kind in ("images", "labels")]
+    start = time.perf_counter()
+    n = copy_parallel(DATASET_ON_VOLUME, local, parts + list(b["subsets"].values()))
+    print(f"staged {n} files on local disk in {time.perf_counter() - start:.0f} s", flush=True)
+    results = run_models(b, local, Path(VOLUME_ROOT) / "results" / "baseline")
+    volume.commit()
+    return results
+
+
+@app.local_entrypoint()
+def baseline() -> None:
+    """Runs on the Mac: read the LOCKED settings, run on Modal, save the table outside git."""
+    import json
+    from datetime import date
+
+    import yaml  # type: ignore[import-untyped]
+
+    from drone_eval import scores_table
+
+    cfg = yaml.safe_load(CONFIG_PATH.read_text())
+    if cfg["ultralytics"] != ULTRALYTICS_VERSION:
+        raise SystemExit(f"drone_config.yaml says {cfg['ultralytics']}, image has "
+                         f"{ULTRALYTICS_VERSION}: make them equal first")
+    results = run_baseline.remote(cfg)
+    speeds = {m: r.pop("_speed") for m, r in results.items()}
+    table = scores_table(results)
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    stem = RESULTS_DIR / f"baseline-{date.today().isoformat()}"
+    stem.with_suffix(".json").write_text(json.dumps(
+        {"config": cfg, "results": results, "speed_on_modal_l4": speeds}, indent=2))
+    stem.with_suffix(".md").write_text(
+        f"# Baseline (untrained, class-agnostic), {date.today()}\n\n{table}\n"
+        f"Speed on Modal L4 (NOT the Mac): {speeds}\n")
+    print(table)
+    print(f"saved {stem}.md and .json")
