@@ -669,3 +669,75 @@ def train_step1() -> None:
     (run_dir / "summary.json").write_text(json.dumps({"config": cfg_t, "results": results},
                                                      indent=2))
     print(f"saved {run_dir} (weights + curves on Volume {STEP1_RUNS})")
+
+
+HALMSTAD_URL = ("https://zenodo.org/records/5500576/files/DroneDetectionThesis/"
+                "Drone-detection-dataset-v1.0.0.zip?download=1")  # CC0, Svanstrom et al. 2021
+HALMSTAD_ZIP = Path(VOLUME_ROOT) / "raw" / "halmstad.zip"
+halmstad_image = (  # installs first, our own files last
+    modal.Image.debian_slim(python_version="3.11")
+    .pip_install("opencv-python-headless==4.10.0.84", "mcos-decoder")
+    .add_local_python_source("drone_data")
+)
+
+
+@app.function(image=halmstad_image, volumes={VOLUME_ROOT: volume}, cpu=2, memory=4096,
+              timeout=30 * 60)
+def inspect_halmstad_remote() -> dict:
+    """Download once, then LOOK: folders, counts, one visible label decoded, one video."""
+    import urllib.request
+    import zipfile
+
+    import cv2
+
+    from drone_data import summarize_names
+
+    if not HALMSTAD_ZIP.exists():
+        HALMSTAD_ZIP.parent.mkdir(parents=True, exist_ok=True)
+        urllib.request.urlretrieve(HALMSTAD_URL, HALMSTAD_ZIP)
+        volume.commit()
+    with zipfile.ZipFile(HALMSTAD_ZIP) as zf:
+        names = zf.namelist()
+        mats = [n for n in names if n.lower().endswith(".mat")]
+        videos = [n for n in names if n.lower().endswith((".mp4", ".avi"))]
+        vis_mat = next((n for n in mats if "/V_" in n or "Video_V" in n), None)
+        label: dict = {"file": vis_mat}
+        if vis_mat:
+            zf.extract(vis_mat, "/tmp/h")
+            try:
+                from mcos_decoder import load_groundtruth
+
+                boxes = load_groundtruth(f"/tmp/h/{vis_mat}")
+                label.update(frames=len(boxes), present=sum(b is not None for b in boxes),
+                             first=[b for b in boxes if b is not None][:3])
+            except Exception as error:  # noqa: BLE001  report, don't hide: decoder untested on RGB
+                label["error"] = repr(error)
+        stem = Path(vis_mat).stem.replace("_LABELS", "") if vis_mat else ""
+        video_name = next((v for v in videos if stem and stem in v), videos[0] if videos else None)
+        video: dict = {"file": video_name}
+        if video_name:
+            zf.extract(video_name, "/tmp/h")
+            cap = cv2.VideoCapture(f"/tmp/h/{video_name}")
+            video.update(width=int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)),
+                         height=int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)),
+                         fps=cap.get(cv2.CAP_PROP_FPS),
+                         frames=int(cap.get(cv2.CAP_PROP_FRAME_COUNT)))
+            cap.release()
+    return {"zip_gb": round(HALMSTAD_ZIP.stat().st_size / 1e9, 3), "summary":
+            summarize_names(names), "videos": len(videos), "mats": len(mats),
+            "video_names_sample": sorted(videos)[:12] + sorted(videos)[-12:],
+            "other_files": [n for n in names if not n.lower().endswith((".mp4", ".avi", ".mat",
+                                                                        ".wav", "/"))][:30],
+            "label": label, "video": video}
+
+
+@app.local_entrypoint()
+def inspect_halmstad() -> None:
+    import json
+    from datetime import date
+
+    result = inspect_halmstad_remote.remote()
+    run_dir = RESULTS_DIR / f"07-halmstad-inspect-{date.today().isoformat()}"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "inspect.json").write_text(json.dumps(result, indent=2, default=str))
+    print(json.dumps(result, indent=2, default=str)[:5000])
