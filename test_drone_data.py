@@ -95,3 +95,15 @@ def test_copy_parallel_fails_on_missing_source(tmp_path):
 
     with pytest.raises(FileNotFoundError, match="nope"):
         copy_parallel(tmp_path, tmp_path / "dst", ["nope"])
+
+
+def test_summarize_names_counts_folders_and_file_types():
+    from drone_data import summarize_names
+
+    names = ["Anti/train/seq1/visible.mp4", "Anti/train/seq1/visible.json",
+             "Anti/train/seq2/visible.mp4", "Anti/val/seq3/visible.mp4",
+             "Anti/val/seq3/infrared.mp4", "Anti/"]
+    s = summarize_names(names)
+    assert s["extensions"] == {".json": 1, ".mp4": 4}
+    assert s["folders_per_level"][1] == {"train": 3, "val": 2}
+    assert s["leaf_folders"] == 3  # seq1, seq2, seq3

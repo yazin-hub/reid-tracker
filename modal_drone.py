@@ -19,6 +19,7 @@ USAGE
     .venv/bin/modal run --detach modal_drone.py::prepare_dut
     .venv/bin/modal run --detach modal_drone.py::baseline
     .venv/bin/modal run --detach modal_drone.py::quickcheck
+    .venv/bin/modal run --detach modal_drone.py::inspect_antiuav
 """
 
 from __future__ import annotations
@@ -231,3 +232,72 @@ def quickcheck() -> None:
         f"${DOLLARS_PER_HOUR_L4}/h.\n\n{table}")
     print(table)
     print(f"saved {run_dir}")
+
+
+ANTIUAV_DRIVE_ID = "1NPYaop35ocVTYWHOYQQHn8YHsM9jmLGr"  # Anti-UAV-RGBT.zip 5.6 GB (MIT repo)
+ANTIUAV_ZIP = Path(VOLUME_ROOT) / "raw" / "Anti-UAV-RGBT.zip"  # kept for the converter
+INSPECT_TIMEOUT_S = 30 * 60
+inspect_image = cpu_image.pip_install("opencv-python-headless==4.10.0.84")
+
+
+@app.function(image=inspect_image, volumes={VOLUME_ROOT: volume}, cpu=2, memory=4096,
+              timeout=INSPECT_TIMEOUT_S)
+def inspect_antiuav_remote() -> dict:
+    """Download Anti-UAV300 once to the Volume, then LOOK at it: folders, counts, one label
+    file, one RGB video's size/fps/frames. Converts nothing, trains nothing."""
+    import json
+    import zipfile
+
+    import cv2
+    import gdown  # type: ignore[import-untyped]
+
+    from drone_data import summarize_names
+
+    if not ANTIUAV_ZIP.exists():
+        ANTIUAV_ZIP.parent.mkdir(parents=True, exist_ok=True)
+        if gdown.download(id=ANTIUAV_DRIVE_ID, output=str(ANTIUAV_ZIP), quiet=False) is None:
+            raise RuntimeError("Google Drive refused Anti-UAV-RGBT.zip (quota?). Try later.")
+        volume.commit()
+    with zipfile.ZipFile(ANTIUAV_ZIP) as zf:
+        names = zf.namelist()
+        jsons = [n for n in names if n.lower().endswith(".json")]
+        label_name = next((n for n in jsons if "visible" in n.lower()), jsons[0] if jsons else None)
+        label: dict = {}
+        if label_name:
+            raw = json.loads(zf.read(label_name))
+            label = {"file": label_name, "keys": sorted(raw) if isinstance(raw, dict) else None,
+                     "lengths": {k: len(v) for k, v in raw.items() if isinstance(v, list)}
+                     if isinstance(raw, dict) else None,
+                     "start": {k: v[:5] for k, v in raw.items() if isinstance(v, list)}
+                     if isinstance(raw, dict) else str(raw)[:500]}
+        videos = [n for n in names if n.lower().endswith((".mp4", ".avi"))]
+        video_name = next((v for v in videos if label_name and v.rsplit("/", 1)[0]
+                           == label_name.rsplit("/", 1)[0] and "visible" in v.lower()),
+                          videos[0] if videos else None)
+        video: dict = {}
+        if video_name:
+            zf.extract(video_name, "/tmp/inspect")
+            cap = cv2.VideoCapture(f"/tmp/inspect/{video_name}")
+            video = {"file": video_name, "width": int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)),
+                     "height": int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)),
+                     "fps": cap.get(cv2.CAP_PROP_FPS),
+                     "frames": int(cap.get(cv2.CAP_PROP_FRAME_COUNT))}
+            cap.release()
+        total_gb = sum(i.file_size for i in zf.infolist()) / 1e9
+    return {"zip_gb": round(ANTIUAV_ZIP.stat().st_size / 1e9, 2),
+            "unzipped_gb": round(total_gb, 2), "summary": summarize_names(names),
+            "first_names": names[:40], "label": label, "video": video}
+
+
+@app.local_entrypoint()
+def inspect_antiuav() -> None:
+    """Runs on the Mac: start the look-inside job, save what it found outside git."""
+    import json
+    from datetime import date
+
+    result = inspect_antiuav_remote.remote()
+    run_dir = RESULTS_DIR / f"03-antiuav-inspect-{date.today().isoformat()}"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "inspect.json").write_text(json.dumps(result, indent=2))
+    print(json.dumps(result, indent=2)[:6000])
+    print(f"saved {run_dir / 'inspect.json'}")
