@@ -19,10 +19,12 @@ WHY ONLY val/test
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import cv2
+import numpy as np
 
 STEP = 40  # frames between kept frames: 40 at 20 fps = one frame every 2 s
 
@@ -57,28 +59,44 @@ def rect_to_yolo(rect: list[float], exist: int, width: int, height: int) -> str 
             f"{(x2 - x1) / width:.6f} {(y2 - y1) / height:.6f}")
 
 
+def open_sampled(video: Path, n_labels: int, step: int = STEP
+                 ) -> tuple[int, Iterator[tuple[int, np.ndarray]]]:
+    """(frames in the video, iterator of (frame number, image)) for every step-th frame,
+    stopping at the shorter of video and labels. Skipped frames are grabbed, not decoded."""
+    cap = cv2.VideoCapture(str(video))
+    if not cap.isOpened():
+        raise FileNotFoundError(f"cannot open {video}")
+    n_video = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    keep = set(sample_frames(min(n_video, n_labels), step))
+
+    def frames() -> Iterator[tuple[int, np.ndarray]]:
+        try:
+            for index in range(max(keep, default=-1) + 1):
+                if index not in keep:
+                    cap.grab()
+                    continue
+                ok, frame = cap.read()
+                if not ok:
+                    return
+                yield index, frame
+        finally:
+            cap.release()
+
+    return n_video, frames()
+
+
 def convert_clip(clip_dir: Path, out: Path, split: str, step: int = STEP) -> ClipReport:
     """Write the kept frames of one clip as jpg + YOLO label into out/{images,labels}/split."""
     labels = json.loads((clip_dir / "visible.json").read_text())
     exist, rects = labels["exist"], labels["gt_rect"]
-    cap = cv2.VideoCapture(str(clip_dir / "visible.mp4"))
-    if not cap.isOpened():
-        raise FileNotFoundError(f"cannot open {clip_dir / 'visible.mp4'}")
-    n_video = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     n_label = min(len(exist), len(rects))
-    keep = set(sample_frames(min(n_video, n_label), step))
+    n_video, frames = open_sampled(clip_dir / "visible.mp4", n_label, step)
     img_dir, lbl_dir = out / "images" / split, out / "labels" / split
     img_dir.mkdir(parents=True, exist_ok=True)
     lbl_dir.mkdir(parents=True, exist_ok=True)
     kept: list[int] = []
     boxes = empty = dropped = 0
-    for index in range(max(keep, default=-1) + 1):
-        if index not in keep:
-            cap.grab()  # skip without decoding (fast)
-            continue
-        ok, frame = cap.read()
-        if not ok:
-            break
+    for index, frame in frames:
         height, width = frame.shape[:2]
         line = rect_to_yolo(rects[index], exist[index], width, height)
         dropped += bool(exist[index] and line is None)
@@ -87,6 +105,5 @@ def convert_clip(clip_dir: Path, out: Path, split: str, step: int = STEP) -> Cli
         (lbl_dir / f"{name}.txt").write_text(f"{line}\n" if line else "")
         boxes, empty = boxes + bool(line), empty + (not line)
         kept.append(index)
-    cap.release()
     mismatch = (n_video, n_label) if n_video != n_label else None
     return ClipReport(clip_dir.name, kept, boxes, empty, dropped, mismatch)
