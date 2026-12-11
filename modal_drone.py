@@ -65,7 +65,7 @@ gpu_image = (
     .apt_install("libgl1", "libglib2.0-0")  # OpenCV needs these on Debian
     .pip_install(f"ultralytics=={ULTRALYTICS_VERSION}")
     .add_local_python_source("convert_voc", "drone_data", "drone_eval", "drone_baseline",
-                             "drone_train", "drone_viz", "drone_halmstad_eval")
+                             "drone_train", "drone_viz", "drone_halmstad_eval", "drone_final")
 )
 
 
@@ -1170,6 +1170,7 @@ def run_halmstad_test(cfg_b: dict, models: dict[str, int], recipe_csv: str, tag:
     from drone_baseline import predict_boxes
     from drone_data import copy_parallel
     from drone_eval import Box, image_key
+    from drone_final import run_name
     from drone_halmstad_eval import (
         distractor_alarms,
         drone_scores_by_distance,
@@ -1195,9 +1196,7 @@ def run_halmstad_test(cfg_b: dict, models: dict[str, int], recipe_csv: str, tag:
     keys = [image_key(str(p)) for p in paths]
     results, all_preds = {}, {}
     for weights, imgsz in models.items():
-        # runs/<run>/weights/best.pt -> <run>; plain COCO weights -> their stem
-        name = (Path(weights).parent.parent.name if weights.endswith(("best.pt", "last.pt"))
-                else Path(weights).stem)
+        name = run_name(weights)  # runs/<run>/weights/best.pt -> <run>
         preds = predict_boxes(weights, paths, {**cfg_b, "imgsz": imgsz}, local, gts)
         all_preds[name] = preds
         (report / "boxes" / f"{name}.json").write_text(json.dumps(
@@ -1231,3 +1230,55 @@ def halmstad_test(models: str, tag: str) -> None:
     r = run_halmstad_test.remote(cfg_b, {w: int(s) for w, s in pairs.items()},
                                  HALMSTAD_RECIPE.read_text(), tag)
     print(json.dumps(r, indent=2))
+
+
+FINAL_DIR = RESULTS_DIR / "16-final-test"  # no date: the guard must hold on any day
+
+
+@app.local_entrypoint()
+def final_test(confirm: str = "") -> None:
+    """Runs on the Mac. THE FINAL TEST, ONCE: untrained / step-1 / step-2 small 1280 on DUT test,
+    DUT clean test, Anti-UAV test (one GPU) and Halmstad test (a second GPU, in parallel).
+    Refuses without `--confirm once`, if step 2 has not logged all its epochs, or if the final
+    folder already exists (a second run would turn test into val)."""
+    import json
+
+    import yaml  # type: ignore[import-untyped]
+
+    from drone_final import final_chart, final_table, merge_final
+
+    if confirm != "once":
+        raise SystemExit("FINAL TEST runs once. Start it with: --confirm once")
+    if FINAL_DIR.exists():
+        raise SystemExit(f"{FINAL_DIR} exists: the final test was already run. Not repeating.")
+    cfg = yaml.safe_load(CONFIG_PATH.read_text())
+    s2 = cfg["step2"]
+    csv = b"".join(volume.read_file(f"runs/step2/{s2['name']}/results.csv")).decode()
+    done = len(csv.strip().splitlines()) - 1
+    if done < s2["epochs"]:
+        raise SystemExit(f"step 2 has {done} of {s2['epochs']} epochs: wait until it finishes")
+    labels = {"yolo26s.pt": "untrained",
+              str(STEP1_RUNS / "yolo26s-1280" / "weights" / "best.pt"): "step 1 (DUT only)",
+              str(STEP2_RUNS / s2["name"] / "weights" / "last.pt"): "step 2 (all data)"}
+    imgsz = s2["imgsz"]
+    overrides = {"models": list(labels), "splits": ["test"],
+                 "subsets": {"test_clean": "test_clean.txt"}, "imgsz": imgsz}
+    c1 = run_baseline_variant.spawn(cfg, overrides, "final")
+    c2 = run_halmstad_test.spawn(cfg["baseline"], {w: imgsz for w in labels},
+                                 HALMSTAD_RECIPE.read_text(), "final")
+    print(f"final test: DUT+Anti-UAV call {c1.object_id}, Halmstad call {c2.object_id}",
+          flush=True)
+    dut_au, halm = c1.get(), c2.get()
+    speeds = {d: {m: s.pop("_speed", None) for m, s in res.items()} for d, res in dut_au.items()}
+    rows = merge_final(dut_au, halm, labels)
+    FINAL_DIR.mkdir(parents=True)
+    (FINAL_DIR / "scores.json").write_text(json.dumps(
+        {"labels": labels, "imgsz": imgsz, "rows": rows, "dut_antiuav": dut_au,
+         "halmstad": halm, "speed_modal_l4": speeds}, indent=2))
+    table = final_table(rows)
+    (FINAL_DIR / "table.md").write_text("# FINAL TEST (run once): small 1280, before -> after\n\n"
+                                        f"{table}\n")
+    final_chart(rows, FINAL_DIR / "chart_final.png")
+    print(table)
+    print(f"saved {FINAL_DIR}; boxes + Halmstad pictures on the Volume: /results/"
+          "baseline-final-dut, baseline-final-au, halmstad-test-final")
