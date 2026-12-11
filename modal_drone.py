@@ -499,3 +499,110 @@ def antiuav_baseline_report() -> None:
     b = yaml.safe_load(CONFIG_PATH.read_text())["baseline"]
     score_and_draw_antiuav.remote(b["score_conf"], b["iou_hit"])
     print("done: results on Volume /results/baseline-antiuav-report")
+
+
+check_image = (  # installs first, our own files last
+    modal.Image.debian_slim(python_version="3.11")
+    .pip_install("opencv-python-headless==4.10.0.84", "numpy==2.1.3", "pandas==2.2.3",
+                 "matplotlib==3.9.2", "pillow==11.0.0")
+    .add_local_python_source("convert_voc", "dataset_report", "drone_data", "drone_eval",
+                             "drone_viz", "drone_datacheck")
+)
+DATACHECK_ON_VOLUME = Path(VOLUME_ROOT) / "results" / "antiuav-datacheck"
+
+
+def _twin_pairs_page(rows: list[tuple], local_au: Path, local_dut: Path, out: Path) -> None:
+    """Closest Anti-UAV / DUT-train pairs side by side for an eye check."""
+    import cv2
+    import numpy as np
+
+    tiles = []
+    for split, stem, dist, train_stem in rows:
+        left = cv2.imread(str(local_au / "images" / split / f"{stem}.jpg"))
+        right = cv2.imread(str(local_dut / "images" / "train" / f"{train_stem}.jpg"))
+        pair = np.hstack([cv2.resize(left, (400, 225)), cv2.resize(right, (400, 225))])
+        cv2.putText(pair, f"antiuav {split}/{stem[-14:]} vs DUT train/{train_stem} diff {dist}",
+                    (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 255), 2)
+        tiles.append(pair)
+    cv2.imwrite(str(out), np.vstack(tiles), [cv2.IMWRITE_JPEG_QUALITY, 85])
+
+
+@app.function(image=check_image, cpu=4, memory=8192, volumes={VOLUME_ROOT: volume},
+              timeout=20 * 60)
+def antiuav_datacheck_remote() -> dict:
+    """Twins vs DUT train + label checks; results saved on the Volume (not returned big)."""
+    import json
+    import shutil
+    import zipfile
+
+    from dataset_report import LIMITS, leakage_counts, nearest
+    from drone_data import copy_parallel
+    from drone_datacheck import hash_folder, label_jumps, models_disagree_with_label
+    from drone_viz import Example, load_gts, load_preds, size_bucket, write_page
+
+    local_au, local_dut, out = Path("/tmp/au"), Path("/tmp/dut"), Path("/tmp/check")
+    copy_parallel(ANTIUAV_ON_VOLUME, local_au,
+                  [f"{k}/{s}" for s in ANTIUAV_SPLITS for k in ("images", "labels")])
+    copy_parallel(DATASET_ON_VOLUME, local_dut, ["images/train"])
+    out.mkdir(parents=True, exist_ok=True)
+    summary: dict = {}
+
+    # 1. twins: every Anti-UAV val/test frame vs every DUT train image
+    train_stems, train_hash = hash_folder(local_dut / "images" / "train")
+    closest = []
+    for split in ANTIUAV_SPLITS:
+        stems, hashes = hash_folder(local_au / "images" / split)
+        dist, idx = nearest(hashes, train_hash)
+        summary[f"twins_{split}"] = {"images": len(stems), **{
+            f"<= {k} bits": v for k, v in leakage_counts(dist, LIMITS).items()},
+            "median_dist": float(sorted(dist)[len(dist) // 2])}
+        closest += [(split, s, int(d), train_stems[i]) for s, d, i in zip(stems, dist, idx)]
+    closest.sort(key=lambda r: r[2])
+    _twin_pairs_page(closest[:12], local_au, local_dut, out / "twins_closest12.jpg")
+
+    # 2a. label jumps over EVERY frame of every val/test clip (full json from the zip)
+    jumps: dict[str, list[int]] = {}
+    frames = 0
+    with zipfile.ZipFile(ANTIUAV_ZIP) as zf:
+        for name in zf.namelist():
+            parts = name.split("/")
+            if len(parts) == 3 and parts[0] in ANTIUAV_SPLITS and parts[2] == "visible.json":
+                lab = json.loads(zf.read(name))
+                frames += len(lab["exist"])
+                found = label_jumps(lab["gt_rect"], lab["exist"])
+                if found:
+                    jumps[f"{parts[0]}/{parts[1]}"] = found
+    summary["label_jumps"] = {"frames_checked": frames, "clips_with_jumps": len(jumps),
+                              "jump_frames": sum(len(v) for v in jumps.values())}
+
+    # 2b. all 3 models agree confidently on a box that does not touch the label
+    boxes = Path(VOLUME_ROOT) / "results" / "baseline-antiuav"
+    models = {p.stem: load_preds(p) for p in sorted(boxes.glob("*.json"))}
+    keys = sorted(next(iter(models.values())))
+    gts = load_gts(local_au, keys)
+    odd = [k for k in keys
+           if models_disagree_with_label(gts[k], {m: p.get(k, []) for m, p in models.items()})]
+    summary["models_vs_label"] = {split: sum(k.startswith(f"{split}/") for k in odd)
+                                  for split in ANTIUAV_SPLITS}
+    shown = odd[:: max(1, len(odd) // 24)][:24]
+    ref = models["yolo26s"]
+    examples = [Example(k, "false_alarm", max(ref[k], key=lambda p: p.conf).box,
+                        max(p.conf for p in ref[k]), size_bucket(gts[k][0]) if gts[k] else "-")
+                for k in shown if ref.get(k)]
+    write_page(local_au, examples, gts, ref, out / "labels_models_disagree.jpg", 0.5)
+
+    (out / "summary.json").write_text(json.dumps(
+        {**summary, "odd_keys": odd, "jumps": jumps, "closest_pairs": closest[:50]}, indent=2))
+    if DATACHECK_ON_VOLUME.exists():
+        shutil.rmtree(DATACHECK_ON_VOLUME)
+    shutil.copytree(out, DATACHECK_ON_VOLUME)
+    volume.commit()
+    return summary
+
+
+@app.local_entrypoint()
+def antiuav_datacheck() -> None:
+    """Runs on the Mac: start the checks; download results with `modal volume get`."""
+    import json
+
+    print(json.dumps(antiuav_datacheck_remote.remote(), indent=2))
