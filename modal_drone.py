@@ -20,6 +20,7 @@ USAGE
     .venv/bin/modal run --detach modal_drone.py::baseline
     .venv/bin/modal run --detach modal_drone.py::quickcheck
     .venv/bin/modal run --detach modal_drone.py::inspect_antiuav
+    .venv/bin/modal run --detach modal_drone.py::prepare_antiuav
 """
 
 from __future__ import annotations
@@ -240,7 +241,7 @@ INSPECT_TIMEOUT_S = 30 * 60
 inspect_image = (  # installs first, our own files LAST (Modal rule: no build step after add_local)
     modal.Image.debian_slim(python_version="3.11")
     .pip_install("gdown==5.2.0", "opencv-python-headless==4.10.0.84")
-    .add_local_python_source("convert_voc", "drone_data")
+    .add_local_python_source("convert_voc", "drone_data", "convert_antiuav")
 )
 
 
@@ -305,3 +306,98 @@ def inspect_antiuav() -> None:
     (run_dir / "inspect.json").write_text(json.dumps(result, indent=2))
     print(json.dumps(result, indent=2)[:6000])
     print(f"saved {run_dir / 'inspect.json'}")
+
+
+@app.function(image=inspect_image, volumes={VOLUME_ROOT: volume}, cpu=1, timeout=10 * 60)
+def antiuav_details_remote() -> dict:
+    """Second look: all file names, framecut.py, and the structure of label_new/*.json."""
+    import json
+    import zipfile
+
+    with zipfile.ZipFile(ANTIUAV_ZIP) as zf:
+        names = zf.namelist()
+        info: dict = {"names": names, "framecut_py": zf.read("framecut.py").decode()[:4000]}
+        for split in ("train", "val", "test"):
+            raw = json.loads(zf.read(f"label_new/{split}.json"))
+            if isinstance(raw, dict):
+                first_key = next(iter(raw))
+                info[f"label_new_{split}"] = {"type": "dict", "n": len(raw),
+                                              "first_key": first_key,
+                                              "first_value": str(raw[first_key])[:800]}
+            else:
+                info[f"label_new_{split}"] = {"type": type(raw).__name__, "n": len(raw),
+                                              "first": str(raw[0])[:800] if raw else None}
+    return info
+
+
+@app.local_entrypoint()
+def antiuav_details() -> None:
+    import json
+    from datetime import date
+
+    run_dir = RESULTS_DIR / f"03-antiuav-inspect-{date.today().isoformat()}"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "details.json").write_text(json.dumps(antiuav_details_remote.remote(), indent=2))
+    print(f"saved {run_dir / 'details.json'}")
+
+
+ANTIUAV_ON_VOLUME = Path(VOLUME_ROOT) / "antiuav-yolo"
+ANTIUAV_SPLITS = ("val", "test")  # evaluation only (experiment 1 trains on DUT only)
+RECIPE_PATH = Path(__file__).with_name("recipes") / "antiuav_frames.csv"
+
+
+@app.function(image=inspect_image, volumes={VOLUME_ROOT: volume}, cpu=4, memory=8192,
+              timeout=30 * 60)
+def build_antiuav_on_volume(step: int) -> dict:
+    """Unzip only the RGB files of val + test, keep every `step`-th frame, save to the Volume."""
+    import shutil
+    import zipfile
+    from concurrent.futures import ThreadPoolExecutor
+    from dataclasses import asdict
+
+    from convert_antiuav import convert_clip
+    from drone_data import count_files
+
+    raw, built = Path("/tmp/antiuav-raw"), Path("/tmp/antiuav-yolo")
+    with zipfile.ZipFile(ANTIUAV_ZIP) as zf:
+        wanted = [n for n in zf.namelist() if n.split("/")[0] in ANTIUAV_SPLITS
+                  and n.rsplit("/", 1)[-1] in ("visible.mp4", "visible.json")]
+        for name in wanted:
+            zf.extract(name, raw)
+    clips = sorted({(n.split("/")[0], n.split("/")[1]) for n in wanted})
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        reports = list(pool.map(lambda c: (c[0], convert_clip(raw / c[0] / c[1], built, c[0],
+                                                              step)), clips))
+    if ANTIUAV_ON_VOLUME.exists():
+        shutil.rmtree(ANTIUAV_ON_VOLUME)
+    shutil.copytree(built, ANTIUAV_ON_VOLUME)
+    volume.commit()
+    return {"clips": len(clips), "counts": count_files(ANTIUAV_ON_VOLUME, ANTIUAV_SPLITS),
+            "reports": [{"split": s, **asdict(r)} for s, r in reports]}
+
+
+@app.local_entrypoint()
+def prepare_antiuav() -> None:
+    """Runs on the Mac: convert on Modal, write the frame recipe into git, report outside git."""
+    import json
+    from datetime import date
+
+    from convert_antiuav import STEP
+
+    result = build_antiuav_on_volume.remote(STEP)
+    reports = result["reports"]
+    RECIPE_PATH.parent.mkdir(exist_ok=True)
+    RECIPE_PATH.write_text("split,clip,frame\n" + "".join(
+        f"{r['split']},{r['clip']},{f}\n" for r in reports for f in r["frames"]))
+    totals = {s: {k: sum(r[k] for r in reports if r["split"] == s)
+                  for k in ("boxes", "empty", "dropped_zero_size")} for s in ANTIUAV_SPLITS}
+    mismatches = [(r["clip"], r["length_mismatch"]) for r in reports if r["length_mismatch"]]
+    run_dir = RESULTS_DIR / f"04-antiuav-convert-{date.today().isoformat()}"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "report.json").write_text(json.dumps(
+        {"step": STEP, "clips": result["clips"], "counts": result["counts"], "totals": totals,
+         "length_mismatches": mismatches, "reports": reports}, indent=2))
+    print(f"clips {result['clips']}  counts (images, labels) {result['counts']}")
+    print(f"totals {totals}")
+    print(f"length mismatches: {len(mismatches)} {mismatches[:5]}")
+    print(f"recipe -> {RECIPE_PATH}   report -> {run_dir}")
