@@ -780,3 +780,52 @@ def train_experiment(name: str) -> None:
     (run_dir / "summary.json").write_text(json.dumps({"experiment": exp, "result": result},
                                                      indent=2))
     print(json.dumps(result), flush=True)
+
+
+@app.function(image=gpu_image, gpu=BASELINE_GPU, cpu=4, volumes={VOLUME_ROOT: volume},
+              timeout=BASELINE_TIMEOUT_S)
+def run_baseline_variant(cfg: dict, overrides: dict, tag: str) -> dict:
+    """The LOCKED baseline with one change (e.g. imgsz 1280), on DUT and Anti-UAV val/test.
+    Saved as an extra row; the locked 640 baseline is untouched."""
+    from drone_baseline import run_models
+    from drone_data import copy_parallel
+
+    b = {**cfg["baseline"], **overrides}
+    out: dict = {}
+    dut, au = Path("/tmp/dut-yolo"), Path("/tmp/antiuav-yolo")
+    copy_parallel(DATASET_ON_VOLUME, dut, [f"{k}/{s}" for s in b["splits"]
+                                           for k in ("images", "labels")]
+                  + list(b["subsets"].values()))
+    out["dut"] = run_models(b, dut, Path(VOLUME_ROOT) / "results" / f"baseline-{tag}-dut")
+    b_au = {**b, "splits": list(ANTIUAV_SPLITS), "subsets": {}}
+    copy_parallel(ANTIUAV_ON_VOLUME, au, [f"{k}/{s}" for s in ANTIUAV_SPLITS
+                                          for k in ("images", "labels")])
+    out["antiuav"] = run_models(b_au, au, Path(VOLUME_ROOT) / "results" / f"baseline-{tag}-au")
+    volume.commit()
+    return out
+
+
+@app.local_entrypoint()
+def baseline_small_1280() -> None:
+    """Runs on the Mac: untrained YOLO small at 1280 = 'what does resolution alone give?'"""
+    import json
+
+    import yaml  # type: ignore[import-untyped]
+
+    from drone_eval import scores_table
+
+    cfg = yaml.safe_load(CONFIG_PATH.read_text())
+    overrides = {"imgsz": 1280, "models": ["yolo26s.pt"]}
+    r = run_baseline_variant.remote(cfg, overrides, "small-1280")
+    speeds = {d: {m: s.pop("_speed") for m, s in res.items()} for d, res in r.items()}
+    merged = {m: {**r["dut"][m], **{f"antiuav_{k}": v for k, v in r["antiuav"][m].items()}}
+              for m in r["dut"]}
+    out = BASELINE_DIR / "small-1280"
+    out.mkdir(parents=True, exist_ok=True)
+    table = scores_table(merged)
+    (out / "scores.json").write_text(json.dumps({"overrides": overrides, "results": merged,
+                                                 "speed_on_modal_l4": speeds}, indent=2))
+    (out / "table.md").write_text("# Extra baseline: untrained YOLO small at imgsz 1280 (all "
+                                  f"other settings locked)\n\n{table}\nSpeed: {speeds}\n")
+    print(table)
+    print(f"saved {out}")
