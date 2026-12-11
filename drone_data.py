@@ -105,3 +105,21 @@ def link_subset(src: Path, dst: Path, per_split: dict[str, int]) -> int:
                     os.link(source, target)
             count += 1
     return count
+
+
+def summarize_names(names: list[str], levels: int = 3) -> dict:
+    """What is inside an archive, from its file names only: file types, how many files sit
+    under each folder name at the first `levels` depths, and how many folders hold files."""
+    from collections import Counter
+
+    files = [n for n in names if not n.endswith("/")]
+    per_level: dict[int, Counter[str]] = {i: Counter() for i in range(levels)}
+    for name in files:
+        for depth, part in enumerate(name.split("/")[:-1][:levels]):
+            per_level[depth][part] += 1
+    return {
+        "files": len(files),
+        "extensions": dict(sorted(Counter(Path(n).suffix.lower() for n in files).items())),
+        "folders_per_level": {d: dict(c.most_common(12)) for d, c in per_level.items()},
+        "leaf_folders": len({n.rsplit("/", 1)[0] for n in files if "/" in n}),
+    }
