@@ -877,3 +877,34 @@ def draw_trained_antiuav(name: str) -> None:
     score_and_draw_antiuav.remote(b["score_conf"], b["iou_hit"], f"baseline-trained-{name}-au",
                                   f"trained-{name}-au-report", f"Anti-UAV val, trained {name}")
     print(f"done: /results/trained-{name}-au-report on the Volume")
+
+
+@app.function(image=halmstad_image.pip_install("openpyxl==3.1.5"), volumes={VOLUME_ROOT: volume},
+              cpu=1, timeout=10 * 60)
+def halmstad_description_remote() -> dict:
+    """Read Video_dataset_description.xlsx (sessions, distances) before splitting by video."""
+    import io
+    import zipfile
+
+    import openpyxl  # type: ignore[import-untyped]  # Modal only
+
+    with zipfile.ZipFile(HALMSTAD_ZIP) as zf:
+        name = next(n for n in zf.namelist() if n.endswith("Video_dataset_description.xlsx"))
+        book = openpyxl.load_workbook(io.BytesIO(zf.read(name)), read_only=True, data_only=True)
+    return {ws.title: [[None if c is None else str(c) for c in row]
+                       for row in ws.iter_rows(values_only=True)] for ws in book.worksheets}
+
+
+@app.local_entrypoint()
+def halmstad_description() -> None:
+    import json
+    from datetime import date
+
+    sheets = halmstad_description_remote.remote()
+    run_dir = RESULTS_DIR / f"07-halmstad-inspect-{date.today().isoformat()}"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "description.json").write_text(json.dumps(sheets, indent=1))
+    for title, rows in sheets.items():
+        print(f"== {title}: {len(rows)} rows")
+        for row in rows[:8]:
+            print(row)
