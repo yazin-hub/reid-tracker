@@ -104,18 +104,33 @@ def train_args(cfg_t: dict, weights: str, overrides: dict | None = None) -> dict
             "name": Path(weights).stem, **extra}
 
 
+def resume_weights(run_dir: Path, max_epochs: int) -> Path | None:
+    """last.pt of an UNFINISHED run (Modal restarted the job), else None = start fresh.
+    Limit: an early-stopped run also logs fewer epochs; use a new run name for a new run."""
+    last, csv = run_dir / "weights" / "last.pt", run_dir / "results.csv"
+    if not (last.exists() and csv.exists()):
+        return None
+    done = len(csv.read_text().strip().splitlines()) - 1  # minus the header
+    return last if done < max_epochs else None
+
+
 def train_full(cfg_t: dict, data: Path, weights: str, project: Path, device: str | None = None,
                on_epoch_end=None, overrides: dict | None = None) -> dict:
     """Train ONE model; returns the results summary. `on_epoch_end` (optional) runs after every
     epoch, e.g. to save progress to the Modal Volume and check for a STOP file."""
     from ultralytics import RTDETR, YOLO
 
-    model = (RTDETR if weights.startswith("rtdetr") else YOLO)(weights)
+    args = train_args(cfg_t, weights, overrides)
+    resume = resume_weights(project / args["name"], args["epochs"])
+    model = (RTDETR if weights.startswith("rtdetr") else YOLO)(str(resume or weights))
     if on_epoch_end is not None:
         model.add_callback("on_fit_epoch_end", lambda trainer: on_epoch_end())
-    args = train_args(cfg_t, weights, overrides)
-    model.train(data=str(data), project=str(project), exist_ok=True, device=device,
-                verbose=False, **args)
+    if resume is not None:  # continue where the restarted job stopped (same args, from last.pt)
+        print(f"resuming {args['name']} from {resume}", flush=True)
+        model.train(resume=True)
+    else:
+        model.train(data=str(data), project=str(project), exist_ok=True, device=device,
+                    verbose=False, **args)
     return summarize_results((project / args["name"] / "results.csv").read_text())
 
 
