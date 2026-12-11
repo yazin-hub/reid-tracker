@@ -457,7 +457,9 @@ def baseline_antiuav() -> None:
 
 @app.function(image=gpu_image, cpu=4, memory=8192, volumes={VOLUME_ROOT: volume},
               timeout=20 * 60)
-def score_and_draw_antiuav(conf: float, iou_hit: float) -> dict:
+def score_and_draw_antiuav(conf: float, iou_hit: float, boxes_name: str = "baseline-antiuav",
+                          report_name: str = "baseline-antiuav-report",
+                          label: str = "Anti-UAV val, untrained") -> dict:
     """CPU only: score the saved Anti-UAV baseline boxes and draw the example pages on Modal
     (images stay in the cloud; only the table numbers and small jpg/png pages come back)."""
     from dataclasses import asdict
@@ -469,19 +471,20 @@ def score_and_draw_antiuav(conf: float, iou_hit: float) -> dict:
     local, out = Path("/tmp/antiuav-yolo"), Path("/tmp/visuals")
     copy_parallel(ANTIUAV_ON_VOLUME, local,
                   [f"{k}/{s}" for s in ANTIUAV_SPLITS for k in ("images", "labels")])
-    boxes = Path(VOLUME_ROOT) / "results" / "baseline-antiuav"
+    boxes = Path(VOLUME_ROOT) / "results" / boxes_name
     models = {p.stem: load_preds(p) for p in sorted(boxes.glob("*.json"))}
     keys = sorted(next(iter(models.values())))
     gts = load_gts(local, keys)
-    sets = {f"antiuav_{s}": {k for k in keys if k.startswith(f"{s}/")} for s in ANTIUAV_SPLITS}
+    sets = {f"antiuav_{s}": {k for k in keys if k.startswith(f"{s}/")} for s in ANTIUAV_SPLITS
+            if any(k.startswith(f"{s}/") for k in keys)}
     scores = {m: {n: asdict(s) for n, s in score_sets(gts, preds, sets, conf, iou_hit).items()}
               for m, preds in models.items()}
-    by_size = make_visuals(local, models, out, "Anti-UAV val", split="val", clean_list=None,
+    by_size = make_visuals(local, models, out, label, split="val", clean_list=None,
                            conf=conf)
     import json
     import shutil
 
-    report = Path(VOLUME_ROOT) / "results" / "baseline-antiuav-report"  # survives a dropped link
+    report = Path(VOLUME_ROOT) / "results" / report_name  # survives a dropped link
     if report.exists():
         shutil.rmtree(report)
     shutil.copytree(out, report / "visuals")
@@ -862,3 +865,15 @@ def eval_trained_val(name: str) -> None:
                                   f"{table}\n")
     print(table)
     print(f"saved {out}")
+
+
+@app.local_entrypoint()
+def draw_trained_antiuav(name: str) -> None:
+    """Runs on the Mac: Anti-UAV val picture pages for a trained model (drawn on Modal, CPU);
+    download: modal volume get dut /results/trained-<name>-au-report <09-eval-val>/<name>/"""
+    import yaml  # type: ignore[import-untyped]
+
+    b = yaml.safe_load(CONFIG_PATH.read_text())["baseline"]
+    score_and_draw_antiuav.remote(b["score_conf"], b["iou_hit"], f"baseline-trained-{name}-au",
+                                  f"trained-{name}-au-report", f"Anti-UAV val, trained {name}")
+    print(f"done: /results/trained-{name}-au-report on the Volume")
