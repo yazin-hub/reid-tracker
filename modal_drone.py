@@ -797,8 +797,9 @@ def run_baseline_variant(cfg: dict, overrides: dict, tag: str) -> dict:
                                            for k in ("images", "labels")]
                   + list(b["subsets"].values()))
     out["dut"] = run_models(b, dut, Path(VOLUME_ROOT) / "results" / f"baseline-{tag}-dut")
-    b_au = {**b, "splits": list(ANTIUAV_SPLITS), "subsets": {}}
-    copy_parallel(ANTIUAV_ON_VOLUME, au, [f"{k}/{s}" for s in ANTIUAV_SPLITS
+    au_splits = [s for s in b["splits"] if s in ANTIUAV_SPLITS]
+    b_au = {**b, "splits": au_splits, "subsets": {}}
+    copy_parallel(ANTIUAV_ON_VOLUME, au, [f"{k}/{s}" for s in au_splits
                                           for k in ("images", "labels")])
     out["antiuav"] = run_models(b_au, au, Path(VOLUME_ROOT) / "results" / f"baseline-{tag}-au")
     volume.commit()
@@ -827,5 +828,37 @@ def baseline_small_1280() -> None:
                                                  "speed_on_modal_l4": speeds}, indent=2))
     (out / "table.md").write_text("# Extra baseline: untrained YOLO small at imgsz 1280 (all "
                                   f"other settings locked)\n\n{table}\nSpeed: {speeds}\n")
+    print(table)
+    print(f"saved {out}")
+
+
+@app.local_entrypoint()
+def eval_trained_val(name: str) -> None:
+    """Runs on the Mac: a trained model's best.pt, scored with the SAME ruler as the baseline
+    (drone_eval, locked settings), on VAL ONLY (DUT val + clean val + Anti-UAV val).
+    Test stays untouched until the final measurement."""
+    import json
+
+    import yaml  # type: ignore[import-untyped]
+
+    from drone_eval import scores_table
+
+    cfg = yaml.safe_load(CONFIG_PATH.read_text())
+    weights = str(STEP1_RUNS / name / "weights" / "best.pt")
+    imgsz = next((e["imgsz"] for e in cfg.get("experiments", {}).values()
+                  if e.get("name") == name and "imgsz" in e), cfg["baseline"]["imgsz"])
+    overrides = {"models": [weights], "splits": ["val"], "subsets": {"val_clean": "val_clean.txt"},
+                 "imgsz": imgsz}
+    r = run_baseline_variant.remote(cfg, overrides, f"trained-{name}")
+    speeds = {d: {m: s.pop("_speed") for m, s in res.items()} for d, res in r.items()}
+    merged = {name: {**r["dut"][weights], **{f"antiuav_{k}": v
+                                             for k, v in r["antiuav"][weights].items()}}}
+    out = RESULTS_DIR / "09-eval-val" / name
+    out.mkdir(parents=True, exist_ok=True)
+    table = scores_table(merged)
+    (out / "scores.json").write_text(json.dumps({"weights": weights, "imgsz": imgsz,
+                                                 "results": merged, "speed": speeds}, indent=2))
+    (out / "table.md").write_text(f"# {name} best.pt on VAL (same ruler as the baseline)\n\n"
+                                  f"{table}\n")
     print(table)
     print(f"saved {out}")
