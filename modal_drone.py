@@ -22,6 +22,7 @@ USAGE
     .venv/bin/modal run --detach modal_drone.py::inspect_antiuav
     .venv/bin/modal run --detach modal_drone.py::prepare_antiuav
     .venv/bin/modal run --detach modal_drone.py::baseline_antiuav
+    .venv/bin/modal run modal_drone.py::antiuav_baseline_report
 """
 
 from __future__ import annotations
@@ -63,7 +64,7 @@ gpu_image = (
     .apt_install("libgl1", "libglib2.0-0")  # OpenCV needs these on Debian
     .pip_install(f"ultralytics=={ULTRALYTICS_VERSION}")
     .add_local_python_source("convert_voc", "drone_data", "drone_eval", "drone_baseline",
-                             "drone_train")
+                             "drone_train", "drone_viz")
 )
 
 
@@ -450,4 +451,56 @@ def baseline_antiuav() -> None:
     (out / "table.md").write_text(f"# Baseline on Anti-UAV300 RGB (official val/test, 1 frame "
                                   f"per 2 s), same locked settings as DUT\n\n{table}\n")
     print(table)
+    print(f"saved {out}")
+
+
+@app.function(image=gpu_image, cpu=4, memory=8192, volumes={VOLUME_ROOT: volume},
+              timeout=20 * 60)
+def score_and_draw_antiuav(conf: float, iou_hit: float) -> dict:
+    """CPU only: score the saved Anti-UAV baseline boxes and draw the example pages on Modal
+    (images stay in the cloud; only the table numbers and small jpg/png pages come back)."""
+    from dataclasses import asdict
+
+    from drone_data import copy_parallel
+    from drone_eval import score_sets
+    from drone_viz import load_gts, load_preds, make_visuals
+
+    local, out = Path("/tmp/antiuav-yolo"), Path("/tmp/visuals")
+    copy_parallel(ANTIUAV_ON_VOLUME, local,
+                  [f"{k}/{s}" for s in ANTIUAV_SPLITS for k in ("images", "labels")])
+    boxes = Path(VOLUME_ROOT) / "results" / "baseline-antiuav"
+    models = {p.stem: load_preds(p) for p in sorted(boxes.glob("*.json"))}
+    keys = sorted(next(iter(models.values())))
+    gts = load_gts(local, keys)
+    sets = {f"antiuav_{s}": {k for k in keys if k.startswith(f"{s}/")} for s in ANTIUAV_SPLITS}
+    scores = {m: {n: asdict(s) for n, s in score_sets(gts, preds, sets, conf, iou_hit).items()}
+              for m, preds in models.items()}
+    by_size = make_visuals(local, models, out, "Anti-UAV val", split="val", clean_list=None,
+                           conf=conf)
+    files = {p.name: p.read_bytes() for p in sorted(out.iterdir())}
+    return {"scores": scores, "by_size": by_size, "files": files}
+
+
+@app.local_entrypoint()
+def antiuav_baseline_report() -> None:
+    """Runs on the Mac: Anti-UAV table + pictures into 01-baseline/antiuav/."""
+    import json
+
+    import yaml  # type: ignore[import-untyped]
+
+    from drone_eval import scores_table
+
+    b = yaml.safe_load(CONFIG_PATH.read_text())["baseline"]
+    r = score_and_draw_antiuav.remote(b["score_conf"], b["iou_hit"])
+    out = BASELINE_DIR / "antiuav"
+    (out / "visuals").mkdir(parents=True, exist_ok=True)
+    for name, data in r["files"].items():
+        (out / "visuals" / name).write_bytes(data)
+    table = scores_table(r["scores"])
+    (out / "scores.json").write_text(json.dumps({"results": r["scores"],
+                                                 "recall_by_size_val": r["by_size"]}, indent=2))
+    (out / "table.md").write_text("# Baseline on Anti-UAV300 RGB (official val/test, 1 frame "
+                                  f"per 2 s), same locked settings as DUT\n\n{table}\n")
+    print(table)
+    print(json.dumps(r["by_size"]))
     print(f"saved {out}")
