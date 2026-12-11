@@ -237,7 +237,11 @@ def quickcheck() -> None:
 ANTIUAV_DRIVE_ID = "1NPYaop35ocVTYWHOYQQHn8YHsM9jmLGr"  # Anti-UAV-RGBT.zip 5.6 GB (MIT repo)
 ANTIUAV_ZIP = Path(VOLUME_ROOT) / "raw" / "Anti-UAV-RGBT.zip"  # kept for the converter
 INSPECT_TIMEOUT_S = 30 * 60
-inspect_image = cpu_image.pip_install("opencv-python-headless==4.10.0.84")
+inspect_image = (  # installs first, our own files LAST (Modal rule: no build step after add_local)
+    modal.Image.debian_slim(python_version="3.11")
+    .pip_install("gdown==5.2.0", "opencv-python-headless==4.10.0.84")
+    .add_local_python_source("convert_voc", "drone_data")
+)
 
 
 @app.function(image=inspect_image, volumes={VOLUME_ROOT: volume}, cpu=2, memory=4096,
