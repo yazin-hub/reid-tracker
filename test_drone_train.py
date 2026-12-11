@@ -126,3 +126,30 @@ def test_check_stop_file_raises_only_when_file_exists(tmp_path):
     (tmp_path / "STOP_x").write_text("")
     with pytest.raises(StopRequested):
         check_stop_file(tmp_path / "STOP_x")
+
+
+# ---------- resume after a Modal restart ----------
+
+def _run(tmp_path, epochs_logged, last=True):
+    run = tmp_path / "nano"
+    (run / "weights").mkdir(parents=True)
+    if last:
+        (run / "weights" / "last.pt").write_bytes(b"x")
+    rows = "".join(f"{i},1\n" for i in range(1, epochs_logged + 1))
+    (run / "results.csv").write_text("epoch,time\n" + rows)
+    return run
+
+
+def test_resume_weights_unfinished_run_continues_from_last(tmp_path):
+    from drone_train import resume_weights
+
+    run = _run(tmp_path, 12)
+    assert resume_weights(run, max_epochs=60) == run / "weights" / "last.pt"
+
+
+def test_resume_weights_finished_or_empty_run_starts_fresh(tmp_path):
+    from drone_train import resume_weights
+
+    assert resume_weights(_run(tmp_path / "a", 60), max_epochs=60) is None
+    assert resume_weights(_run(tmp_path / "b", 3, last=False), max_epochs=60) is None
+    assert resume_weights(tmp_path / "never-started", max_epochs=60) is None
