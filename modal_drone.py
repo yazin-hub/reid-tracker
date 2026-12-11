@@ -65,7 +65,7 @@ gpu_image = (
     .apt_install("libgl1", "libglib2.0-0")  # OpenCV needs these on Debian
     .pip_install(f"ultralytics=={ULTRALYTICS_VERSION}")
     .add_local_python_source("convert_voc", "drone_data", "drone_eval", "drone_baseline",
-                             "drone_train", "drone_viz")
+                             "drone_train", "drone_viz", "drone_halmstad_eval")
 )
 
 
@@ -1154,3 +1154,80 @@ def pack_run_plots(runs: str) -> str:
 def pack_plots(runs: str = "runs/step1") -> None:
     """Runs on the Mac: `modal run modal_drone.py::pack_plots --runs runs/step1`."""
     print(pack_run_plots.remote(runs))
+
+
+@app.function(image=gpu_image, gpu=BASELINE_GPU, cpu=4, volumes={VOLUME_ROOT: volume},
+              timeout=BASELINE_TIMEOUT_S)
+def run_halmstad_test(cfg_b: dict, models: dict[str, int], recipe_csv: str, tag: str) -> dict:
+    """FINAL TEST on Halmstad test: each model (weights -> imgsz) predicts once; scored by
+    distance + bird/plane/heli alarms; boxes, scores and picture pages saved to the Volume."""
+    import json
+    import shutil
+    from dataclasses import asdict
+
+    import cv2
+
+    from drone_baseline import predict_boxes
+    from drone_data import copy_parallel
+    from drone_eval import Box, image_key
+    from drone_halmstad_eval import (
+        distractor_alarms,
+        drone_scores_by_distance,
+        other_line_to_box,
+        read_meta,
+    )
+    from drone_viz import make_visuals
+
+    local, out = Path("/tmp/halmstad-yolo"), Path("/tmp/halmstad-report")
+    copy_parallel(HALMSTAD_ON_VOLUME, local, ["images/test", "labels/test", "labels_other/test"])
+    paths = sorted((local / "images" / "test").glob("*.jpg"))
+    height, width = cv2.imread(str(paths[0])).shape[:2]  # all Halmstad visible videos: 640x512
+    others: dict[str, list[tuple[str, Box]]] = {}
+    for f in (local / "labels_other" / "test").glob("*.txt"):
+        others[f"test/{f.stem}"] = [other_line_to_box(line, width, height)
+                                    for line in f.read_text().splitlines() if line.strip()]
+    meta = read_meta(recipe_csv)
+    report = Path(VOLUME_ROOT) / "results" / f"halmstad-test-{tag}"
+    if report.exists():
+        shutil.rmtree(report)
+    (report / "boxes").mkdir(parents=True)
+    gts: dict = {}
+    keys = [image_key(str(p)) for p in paths]
+    results, all_preds = {}, {}
+    for weights, imgsz in models.items():
+        # runs/<run>/weights/best.pt -> <run>; plain COCO weights -> their stem
+        name = (Path(weights).parent.parent.name if weights.endswith(("best.pt", "last.pt"))
+                else Path(weights).stem)
+        preds = predict_boxes(weights, paths, {**cfg_b, "imgsz": imgsz}, local, gts)
+        all_preds[name] = preds
+        (report / "boxes" / f"{name}.json").write_text(json.dumps(
+            {k: [[p.box.x1, p.box.y1, p.box.x2, p.box.y2, p.conf] for p in v]
+             for k, v in preds.items()}))
+        results[name] = {
+            "drones_by_distance": {g: asdict(s) for g, s in drone_scores_by_distance(
+                gts, preds, meta, cfg_b["score_conf"], cfg_b["iou_hit"]).items()},
+            "lookalike_alarms": distractor_alarms(keys, preds, others, meta, cfg_b["score_conf"]),
+        }
+    by_size = make_visuals(local, all_preds, out, f"Halmstad test ({tag})", split="test",
+                           clean_list=None, conf=cfg_b["score_conf"])
+    shutil.copytree(out, report / "visuals")
+    (report / "scores.json").write_text(json.dumps({"models": models, "results": results,
+                                                    "recall_by_size": by_size}, indent=2))
+    volume.commit()
+    return results
+
+
+@app.local_entrypoint()
+def halmstad_test(models: str, tag: str) -> None:
+    """Runs on the Mac. FINAL TEST ONLY (once, after all choices are made):
+    `modal run modal_drone.py::halmstad_test --tag final --models yolo26s.pt:1280,/data/...:1280`
+    Download: modal volume get dut /results/halmstad-test-<tag> <results folder>."""
+    import json
+
+    import yaml  # type: ignore[import-untyped]
+
+    cfg_b = yaml.safe_load(CONFIG_PATH.read_text())["baseline"]
+    pairs = dict(item.rsplit(":", 1) for item in models.split(","))
+    r = run_halmstad_test.remote(cfg_b, {w: int(s) for w, s in pairs.items()},
+                                 HALMSTAD_RECIPE.read_text(), tag)
+    print(json.dumps(r, indent=2))
