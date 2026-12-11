@@ -23,6 +23,7 @@ USAGE
     .venv/bin/modal run --detach modal_drone.py::prepare_antiuav
     .venv/bin/modal run --detach modal_drone.py::baseline_antiuav
     .venv/bin/modal run modal_drone.py::antiuav_baseline_report
+    .venv/bin/modal run --detach modal_drone.py::train_step1
 """
 
 from __future__ import annotations
@@ -606,3 +607,65 @@ def antiuav_datacheck() -> None:
     import json
 
     print(json.dumps(antiuav_datacheck_remote.remote(), indent=2))
+
+
+STEP1_RUNS = Path(VOLUME_ROOT) / "runs" / "step1"  # weights + results.csv, saved every epoch
+
+
+@app.function(image=gpu_image, gpu=BASELINE_GPU, cpu=8, memory=32768,
+              volumes={VOLUME_ROOT: volume}, timeout=8 * 3600)
+def run_train_step1(cfg_t: dict, weights: str) -> dict:
+    """Step 1: one model on DUT train; stop signal = DUT clean val + spread Anti-UAV val.
+    Data staged on local disk; the run folder lives on the Volume and is committed after
+    every epoch, so a timeout or crash loses at most one epoch."""
+    import time
+
+    from drone_data import copy_parallel
+    from drone_train import stop_val_paths, train_full, write_train_yaml
+
+    root = Path("/tmp/data")
+    dut, au = root / "dut-yolo", root / "antiuav-yolo"
+    start = time.perf_counter()
+    n = copy_parallel(DATASET_ON_VOLUME, dut, ["images/train", "labels/train", "images/val",
+                                               "labels/val", "val_clean.txt"])
+    n += copy_parallel(ANTIUAV_ON_VOLUME, au, ["images/val", "labels/val"])
+    print(f"{weights}: staged {n} files in {time.perf_counter() - start:.0f} s", flush=True)
+    stems = [p.stem for p in (au / "images" / "val").glob("*.jpg")]
+    val = stop_val_paths(dut, (dut / "val_clean.txt").read_text(), au, stems,
+                         cfg_t["stop_val_per_clip"])
+    print(f"{weights}: stop-signal val = {len(val)} images", flush=True)
+    data = write_train_yaml(root, dut / "images" / "train", val)
+    STEP1_RUNS.mkdir(parents=True, exist_ok=True)
+    summary = train_full(cfg_t, data, weights, STEP1_RUNS, device="0",
+                         on_epoch_end=volume.commit)
+    volume.commit()
+    return {"weights": weights, "stop_val_images": len(val), **summary}
+
+
+@app.local_entrypoint()
+def train_step1() -> None:
+    """Runs on the Mac: all 3 models IN PARALLEL (one L4 each), each with its own hard stop."""
+    import json
+    from datetime import date
+
+    import yaml  # type: ignore[import-untyped]
+
+    cfg = yaml.safe_load(CONFIG_PATH.read_text())
+    if cfg["ultralytics"] != ULTRALYTICS_VERSION:
+        raise SystemExit("drone_config.yaml and the image disagree on the Ultralytics version")
+    cfg_t = cfg["train"]
+    calls = [run_train_step1.with_options(timeout=int(cfg_t["max_hours"][w] * 3600))
+             .spawn(cfg_t, w) for w in cfg_t["models"]]
+    results = []
+    for w, call in zip(cfg_t["models"], calls):
+        try:
+            results.append(call.get())
+        except Exception as error:  # noqa: BLE001  recorded + printed; one timeout or
+            # crash (any remote error type) must not lose the other models' results
+            results.append({"weights": w, "error": repr(error)})
+        print(json.dumps(results[-1]), flush=True)
+    run_dir = RESULTS_DIR / f"06-train-step1-{date.today().isoformat()}"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "summary.json").write_text(json.dumps({"config": cfg_t, "results": results},
+                                                     indent=2))
+    print(f"saved {run_dir} (weights + curves on Volume {STEP1_RUNS})")
