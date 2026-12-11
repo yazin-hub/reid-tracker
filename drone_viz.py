@@ -226,7 +226,7 @@ def make_visuals(dataset: Path, models: Mapping[str, Mapping[str, Sequence[Pred]
             path = write_page(dataset, pick(exs, kind, buckets, PER_PAGE), gts, preds,
                               out / f"{name}_{page}.jpg", conf)
             print(f"wrote {path}" if path else f"{name}_{page}: nothing to show", flush=True)
-    recall_chart(by_model, f"Untrained models: recall by drone size ({label})",
+    recall_chart(by_model, f"Recall by drone size ({label})",
                  out / "chart_recall_by_size.png")
     if clean is not None:
         recall_chart(series, f"Full {split} vs clean {split}, per drone size",
