@@ -692,7 +692,7 @@ HALMSTAD_URL = ("https://zenodo.org/records/5500576/files/DroneDetectionThesis/"
 HALMSTAD_ZIP = Path(VOLUME_ROOT) / "raw" / "halmstad.zip"
 halmstad_image = (  # installs first, our own files last
     modal.Image.debian_slim(python_version="3.11")
-    .pip_install("opencv-python-headless==4.10.0.84", "mcos-decoder")
+    .pip_install("opencv-python-headless==4.10.0.84", "mcos-decoder", "openpyxl==3.1.5")
     .add_local_python_source("drone_data")
 )
 
@@ -879,7 +879,7 @@ def draw_trained_antiuav(name: str) -> None:
     print(f"done: /results/trained-{name}-au-report on the Volume")
 
 
-@app.function(image=halmstad_image.pip_install("openpyxl==3.1.5"), volumes={VOLUME_ROOT: volume},
+@app.function(image=halmstad_image, volumes={VOLUME_ROOT: volume},
               cpu=1, timeout=10 * 60)
 def halmstad_description_remote() -> dict:
     """Read Video_dataset_description.xlsx (sessions, distances) before splitting by video."""
