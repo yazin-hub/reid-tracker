@@ -55,6 +55,21 @@ def stop_val_paths(dut_root: Path, dut_clean_list: str, antiuav_root: Path,
     return au + dut
 
 
+def thin_per_clip(stems: list[str], every: int) -> list[str]:
+    """Keep every `every`-th kept frame of each video (first frame always kept), so every video
+    and scene stays in training with fewer near-identical frames. Stem = <clip>_<frame>."""
+    by_clip: dict[str, list[str]] = {}
+    for stem in stems:
+        by_clip.setdefault(stem.rsplit("_", 1)[0], []).append(stem)
+    return [s for clip in sorted(by_clip)
+            for s in sorted(by_clip[clip], key=lambda x: int(x.rsplit("_", 1)[1]))[::every]]
+
+
+def train_list_paths(sources: list[tuple[Path, list[str]]]) -> list[str]:
+    """Absolute train image paths from several YOLO folders (labels sit in labels/train)."""
+    return [f"{root}/images/train/{stem}.jpg" for root, stems in sources for stem in stems]
+
+
 def write_train_yaml(root: Path, train_dir: Path, val_paths: list[str]) -> Path:
     """val_stop.txt (one image path per line) + train.yaml pointing at it."""
     val_list = root / "val_stop.txt"
@@ -92,7 +107,7 @@ def check_stop_file(path: Path) -> None:
         raise StopRequested(f"stop requested by {path}")
 
 
-TRAIN_KEYS = ("imgsz", "batch", "optimizer", "lr0", "name")  # what an experiment may change
+TRAIN_KEYS = ("imgsz", "batch", "optimizer", "lr0", "name", "val", "patience")  # what an experiment may change
 
 
 def train_args(cfg_t: dict, weights: str, overrides: dict | None = None) -> dict:

@@ -52,3 +52,14 @@ experiments:
     lr0: 0.0001             # RT-DETR paper setting
     name: rtdetr-l-adamw
     max_hours: 8
+
+# STEP 2 (decided 2026-12-11): the step-1 winner retrained FRESH from COCO weights on ALL train
+# data, for the step-1 best epoch count, no val during training (Goodfellow 7.8). Model = last.pt.
+step2:
+  weights: yolo26s.pt
+  imgsz: 1280
+  batch: 8
+  epochs: 60                # small-1280 step 1: best at epoch 60
+  name: yolo26s-1280-step2
+  thin_every: 1             # 1 = full data (user's choice); 2 = every 2nd frame per video
+  max_hours: 10             # HARD stop = cost ceiling (~$1/h); estimate ~7.5 h
