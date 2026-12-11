@@ -351,8 +351,9 @@ RECIPE_PATH = Path(__file__).with_name("recipes") / "antiuav_frames.csv"
 
 @app.function(image=inspect_image, volumes={VOLUME_ROOT: volume}, cpu=4, memory=8192,
               timeout=30 * 60)
-def build_antiuav_on_volume(step: int) -> dict:
-    """Unzip only the RGB files of val + test, keep every `step`-th frame, save to the Volume."""
+def build_antiuav_on_volume(step: int, splits: tuple[str, ...] = ANTIUAV_SPLITS) -> dict:
+    """Unzip only the RGB files of `splits`, keep every `step`-th frame, save to the Volume.
+    Only those splits' folders are replaced; other splits on the Volume stay untouched."""
     import shutil
     import zipfile
     from concurrent.futures import ThreadPoolExecutor
@@ -363,7 +364,7 @@ def build_antiuav_on_volume(step: int) -> dict:
 
     raw, built = Path("/tmp/antiuav-raw"), Path("/tmp/antiuav-yolo")
     with zipfile.ZipFile(ANTIUAV_ZIP) as zf:
-        wanted = [n for n in zf.namelist() if n.split("/")[0] in ANTIUAV_SPLITS
+        wanted = [n for n in zf.namelist() if n.split("/")[0] in splits
                   and n.rsplit("/", 1)[-1] in ("visible.mp4", "visible.json")]
         for name in wanted:
             zf.extract(name, raw)
@@ -371,11 +372,14 @@ def build_antiuav_on_volume(step: int) -> dict:
     with ThreadPoolExecutor(max_workers=4) as pool:
         reports = list(pool.map(lambda c: (c[0], convert_clip(raw / c[0] / c[1], built, c[0],
                                                               step)), clips))
-    if ANTIUAV_ON_VOLUME.exists():
-        shutil.rmtree(ANTIUAV_ON_VOLUME)
-    shutil.copytree(built, ANTIUAV_ON_VOLUME)
+    for split in splits:
+        for kind in ("images", "labels"):
+            target = ANTIUAV_ON_VOLUME / kind / split
+            if target.exists():
+                shutil.rmtree(target)
+            shutil.copytree(built / kind / split, target)
     volume.commit()
-    return {"clips": len(clips), "counts": count_files(ANTIUAV_ON_VOLUME, ANTIUAV_SPLITS),
+    return {"clips": len(clips), "counts": count_files(ANTIUAV_ON_VOLUME, splits),
             "reports": [{"split": s, **asdict(r)} for s, r in reports]}
 
 
@@ -403,6 +407,31 @@ def prepare_antiuav() -> None:
     print(f"clips {result['clips']}  counts (images, labels) {result['counts']}")
     print(f"totals {totals}")
     print(f"length mismatches: {len(mismatches)} {mismatches[:5]}")
+    print(f"recipe -> {RECIPE_PATH}   report -> {run_dir}")
+
+
+@app.local_entrypoint()
+def prepare_antiuav_train() -> None:
+    """Runs on the Mac: convert Anti-UAV OFFICIAL TRAIN (RGB) for step 2; val/test untouched.
+    Train rows are added to the frame recipe (old train rows replaced)."""
+    import json
+    from datetime import date
+
+    from convert_antiuav import STEP
+
+    result = build_antiuav_on_volume.remote(STEP, ("train",))
+    reports = result["reports"]
+    kept = [line for line in RECIPE_PATH.read_text().splitlines()[1:]
+            if not line.startswith("train,")]
+    RECIPE_PATH.write_text("split,clip,frame\n" + "".join(f"{line}\n" for line in kept) + "".join(
+        f"train,{r['clip']},{f}\n" for r in reports for f in r["frames"]))
+    totals = {k: sum(r[k] for r in reports) for k in ("boxes", "empty", "dropped_zero_size")}
+    run_dir = RESULTS_DIR / f"12-antiuav-train-convert-{date.today().isoformat()}"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "report.json").write_text(json.dumps({"step": STEP, **result, "totals": totals},
+                                                    indent=2))
+    print(f"train clips {result['clips']}  counts (images, labels) {result['counts']}")
+    print(f"totals {totals}")
     print(f"recipe -> {RECIPE_PATH}   report -> {run_dir}")
 
 
