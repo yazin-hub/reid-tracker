@@ -692,8 +692,10 @@ HALMSTAD_URL = ("https://zenodo.org/records/5500576/files/DroneDetectionThesis/"
 HALMSTAD_ZIP = Path(VOLUME_ROOT) / "raw" / "halmstad.zip"
 halmstad_image = (  # installs first, our own files last
     modal.Image.debian_slim(python_version="3.11")
-    .pip_install("opencv-python-headless==4.10.0.84", "mcos-decoder", "openpyxl==3.1.5")
-    .add_local_python_source("drone_data")
+    .pip_install("opencv-python-headless==4.10.0.84", "mcos-decoder", "openpyxl==3.1.5",
+                 "numpy==2.1.3", "pandas==2.2.3", "matplotlib==3.9.2", "pillow==11.0.0")
+    .add_local_python_source("drone_data", "convert_antiuav", "convert_halmstad", "convert_voc",
+                             "dataset_report", "drone_eval", "drone_datacheck")
 )
 
 
@@ -908,3 +910,112 @@ def halmstad_description() -> None:
         print(f"== {title}: {len(rows)} rows")
         for row in rows[:8]:
             print(row)
+
+
+HALMSTAD_ON_VOLUME = Path(VOLUME_ROOT) / "halmstad-yolo"
+HALMSTAD_RECIPE = Path(__file__).with_name("recipes") / "halmstad_frames.csv"
+
+
+def _colour_mad(a: Path, b: Path) -> float:
+    """Mean absolute difference of 48x27 colour thumbnails (second opinion on dHash twins)."""
+    import cv2
+    import numpy as np
+
+    small = [cv2.resize(cv2.imread(str(p), cv2.IMREAD_REDUCED_COLOR_4), (48, 27),
+                        interpolation=cv2.INTER_AREA).astype(np.int16) for p in (a, b)]
+    return float(np.abs(small[0] - small[1]).mean())
+
+
+@app.function(image=halmstad_image, volumes={VOLUME_ROOT: volume}, cpu=4, memory=8192,
+              timeout=30 * 60)
+def build_halmstad_on_volume(step: int) -> dict:
+    """Visible videos -> YOLO train/test (block split by video), twin check test vs train."""
+    import io
+    import shutil
+    import zipfile
+    from concurrent.futures import ThreadPoolExecutor
+    from dataclasses import asdict
+
+    import openpyxl  # type: ignore[import-untyped]  # Modal only
+    from mcos_decoder import load_groundtruth  # type: ignore[import-not-found]  # Modal only
+
+    from convert_halmstad import block_split, convert_video, parse_video_name
+    from dataset_report import nearest
+    from drone_data import count_files
+    from drone_datacheck import hash_folder
+
+    raw, built = Path("/tmp/h-raw"), Path("/tmp/halmstad-yolo")
+    with zipfile.ZipFile(HALMSTAD_ZIP) as zf:
+        wanted = [n for n in zf.namelist() if "/Data/Video_V/" in n
+                  and n.lower().endswith((".mp4", ".mat"))]
+        for n in wanted:
+            zf.extract(n, raw)
+        sheet = next(n for n in zf.namelist() if n.endswith("Video_dataset_description.xlsx"))
+        rows = list(openpyxl.load_workbook(io.BytesIO(zf.read(sheet)), read_only=True)
+                    .worksheets[0].iter_rows(values_only=True))
+    distance = {(str(r[1]), int(r[2])): str(r[3]) for r in rows[1:]
+                if r[0] and str(r[0]).upper() == "V"}
+    videos = sorted(p for p in raw.rglob("V_*.mp4"))
+    by_class: dict[str, list[int]] = {}
+    for v in videos:
+        cls, num = parse_video_name(v.stem)
+        by_class.setdefault(cls, []).append(num)
+    test = {(c, n) for c, nums in by_class.items() for n in block_split(nums)}
+
+    def one(v: Path) -> dict:
+        cls, num = parse_video_name(v.stem)
+        split = "test" if (cls, num) in test else "train"
+        boxes = load_groundtruth(str(v.with_name(f"{v.stem}_LABELS.mat")))
+        r = convert_video(v, boxes, cls, built, split, step)
+        return {"split": split, "distance": distance.get((cls, num), "?"), **asdict(r)}
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        reports = list(pool.map(one, videos))
+
+    # twin check: every test frame vs every train frame (dHash), colour as second opinion
+    tr_stems, tr_hash = hash_folder(built / "images" / "train")
+    te_stems, te_hash = hash_folder(built / "images" / "test")
+    dist, idx = nearest(te_hash, tr_hash)
+    close = [(te_stems[i], tr_stems[j], int(d)) for i, (d, j) in enumerate(zip(dist, idx))
+             if d <= 5]
+    confirmed = [(a, b, d) for a, b, d in close
+                 if _colour_mad(built / "images" / "test" / f"{a}.jpg",
+                                built / "images" / "train" / f"{b}.jpg") < 15]
+    if HALMSTAD_ON_VOLUME.exists():
+        shutil.rmtree(HALMSTAD_ON_VOLUME)
+    shutil.copytree(built, HALMSTAD_ON_VOLUME)
+    volume.commit()
+    return {"videos": len(videos), "counts": count_files(HALMSTAD_ON_VOLUME, ("train", "test")),
+            "twins_dhash_le5": len(close), "twins_confirmed_by_colour": len(confirmed),
+            "twin_examples": confirmed[:20], "reports": reports}
+
+
+@app.local_entrypoint()
+def prepare_halmstad() -> None:
+    """Runs on the Mac: convert on Modal; frame recipe into git; report outside git."""
+    import json
+    from collections import Counter
+    from datetime import date
+
+    from convert_halmstad import STEP
+
+    r = build_halmstad_on_volume.remote(STEP)
+    reps = r["reports"]
+    HALMSTAD_RECIPE.parent.mkdir(exist_ok=True)
+    HALMSTAD_RECIPE.write_text("split,video,class,distance,frame\n" + "".join(
+        f"{x['split']},{x['video']},{x['cls']},{x['distance']},{f}\n"
+        for x in reps for f in x["frames"]))
+    table = Counter((x["split"], x["cls"], x["distance"]) for x in reps)
+    run_dir = RESULTS_DIR / f"10-halmstad-convert-{date.today().isoformat()}"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "report.json").write_text(json.dumps(r, indent=2, default=str))
+    print(f"videos {r['videos']}  counts (images, labels) {r['counts']}")
+    for split in ("train", "test"):
+        print(split, sorted((c, d, n) for (s, c, d), n in table.items() if s == split))
+    print("drone boxes:", {s: sum(x["boxes"] for x in reps if x["split"] == s)
+                           for s in ("train", "test")})
+    print("length mismatches:", [(x["video"], x["length_mismatch"]) for x in reps
+                                 if x["length_mismatch"]][:10])
+    print(f"twins test->train: dHash<=5 {r['twins_dhash_le5']}, "
+          f"confirmed by colour {r['twins_confirmed_by_colour']}: {r['twin_examples'][:5]}")
+    print(f"recipe -> {HALMSTAD_RECIPE}   report -> {run_dir}")
