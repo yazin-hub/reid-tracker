@@ -28,6 +28,23 @@ def test_block_split_uses_sorted_order_not_input_order():
     assert block_split([10, 9, 8, 7, 6, 5, 4, 3, 2, 1], block=2, every=5) == {9, 10}
 
 
+def test_group_tail_split_last_fifth_of_each_class_and_distance():
+    from convert_halmstad import group_tail_split
+
+    videos = {("DRONE", n): "DISTANT" for n in range(1, 11)}
+    videos |= {("DRONE", n): "CLOSE" for n in range(11, 16)}
+    test = group_tail_split(videos, frac=0.2)
+    # 10 distant -> last 2 (neighbours stay together); 5 close -> last 1
+    assert test == {("DRONE", 9), ("DRONE", 10), ("DRONE", 15)}
+
+
+def test_group_tail_split_every_group_gets_at_least_one_test_video():
+    from convert_halmstad import group_tail_split
+
+    videos = {("HELICOPTER", 3): "DISTANT", ("HELICOPTER", 1): "DISTANT", ("BIRD", 7): "CLOSE"}
+    assert group_tail_split(videos, frac=0.2) == {("HELICOPTER", 3), ("BIRD", 7)}
+
+
 def _video(path, n=40, size=(64, 48)):
     writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 30, size)
     for _ in range(n):

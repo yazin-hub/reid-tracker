@@ -939,7 +939,7 @@ def build_halmstad_on_volume(step: int) -> dict:
     import openpyxl  # type: ignore[import-untyped]  # Modal only
     from mcos_decoder import load_groundtruth  # type: ignore[import-not-found]  # Modal only
 
-    from convert_halmstad import block_split, convert_video, parse_video_name
+    from convert_halmstad import convert_video, group_tail_split, parse_video_name
     from dataset_report import nearest
     from drone_data import count_files
     from drone_datacheck import hash_folder
@@ -960,7 +960,8 @@ def build_halmstad_on_volume(step: int) -> dict:
     for v in videos:
         cls, num = parse_video_name(v.stem)
         by_class.setdefault(cls, []).append(num)
-    test = {(c, n) for c, nums in by_class.items() for n in block_split(nums)}
+    test = group_tail_split({(c, n): distance.get((c, n), "?")
+                             for c, nums in by_class.items() for n in nums})
 
     def one(v: Path) -> dict:
         cls, num = parse_video_name(v.stem)

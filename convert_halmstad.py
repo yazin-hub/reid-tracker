@@ -11,15 +11,18 @@ WHAT IT WRITES (every STEP-th frame, 30 = one per second)
     labels_other/<split>/<same>.txt  bird/plane/heli box as "<CLASS> xc yc w h", kept ASIDE so a
                                      false alarm can be checked: was it on the bird?
 
-SPLIT (no session column in the description sheet): per class, sort by number, blocks of 5
-neighbouring videos, every 5th block -> test (~20%). Neighbours were likely filmed together, so
-they stay on the same side. Checked afterwards for twins (dHash + colour).
+SPLIT v2 (no session column in the description sheet): per class x distance group, sort by
+number, the last ~20% go to test (at least one per group). Neighbours were likely filmed together,
+so they stay on the same side, and every class is tested at every distance.
+v1 (blocks of 5, every 5th -> test) ignored distance: only 2 distant drone videos in test.
+LIMIT: few fixed recording sites -> backgrounds repeat across videos (twin check flags many);
+Halmstad test = "same places, new flights": use it for false alarms and distance, not new places.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -28,7 +31,8 @@ import cv2
 from convert_antiuav import open_sampled, rect_to_yolo
 
 STEP = 30            # 30 fps -> one frame per second
-BLOCK, EVERY = 5, 5  # blocks of 5 neighbouring videos; every 5th block is test
+BLOCK, EVERY = 5, 5  # v1 split (kept for the record)
+TEST_FRAC = 0.2      # v2 split: last 20% of each class x distance group
 NAME = re.compile(r"^V_([A-Z]+)_(\d+)$")
 
 Box = tuple[float, float, float, float] | None
@@ -55,6 +59,21 @@ def block_split(numbers: Sequence[int], block: int = BLOCK, every: int = EVERY) 
     """Video numbers that go to TEST: every `every`-th block of `block` neighbours."""
     ordered = sorted(numbers)
     return {n for i, n in enumerate(ordered) if (i // block) % every == every - 1}
+
+
+def group_tail_split(videos: Mapping[tuple[str, int], str], frac: float = TEST_FRAC
+                     ) -> set[tuple[str, int]]:
+    """(class, number) -> distance. In every class x distance group, the last `frac` of the
+    videos by number go to TEST (at least one), so neighbours stay together and every group
+    is tested."""
+    groups: dict[tuple[str, str], list[int]] = {}
+    for (cls, num), dist in videos.items():
+        groups.setdefault((cls, dist), []).append(num)
+    test = set()
+    for (cls, _), nums in groups.items():
+        n_test = max(1, round(len(nums) * frac))
+        test |= {(cls, n) for n in sorted(nums)[-n_test:]}
+    return test
 
 
 def convert_video(video: Path, boxes: Sequence[Box], cls: str, out: Path, split: str,
