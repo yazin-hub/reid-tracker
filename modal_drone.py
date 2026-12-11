@@ -1049,3 +1049,85 @@ def prepare_halmstad() -> None:
     print(f"twins test->train: dHash<=5 {r['twins_dhash_le5']}, "
           f"confirmed by colour {r['twins_confirmed_by_colour']}: {r['twin_examples'][:5]}")
     print(f"recipe -> {HALMSTAD_RECIPE}   report -> {run_dir}")
+
+
+STEP2_RUNS = Path(VOLUME_ROOT) / "runs" / "step2"
+
+
+@app.function(image=gpu_image, gpu=BASELINE_GPU, cpu=8, memory=32768,
+              volumes={VOLUME_ROOT: volume}, timeout=12 * 3600)
+def run_train_step2(cfg_t: dict, s2: dict) -> dict:
+    """Step 2: DUT train + Anti-UAV train + Halmstad train, fixed epochs, no val per epoch
+    (only the final epoch is validated, on DUT clean val, as a sanity check)."""
+    import time
+
+    from drone_data import copy_parallel
+    from drone_train import (
+        check_stop_file,
+        thin_per_clip,
+        train_full,
+        train_list_paths,
+        write_train_yaml,
+    )
+
+    root = Path("/tmp/data")
+    sources = {"dut-yolo": DATASET_ON_VOLUME, "antiuav-yolo": ANTIUAV_ON_VOLUME,
+               "halmstad-yolo": HALMSTAD_ON_VOLUME}
+    start, n = time.perf_counter(), 0
+    for name, src in sources.items():
+        extra = ["images/val", "labels/val", "val_clean.txt"] if name == "dut-yolo" else []
+        n += copy_parallel(src, root / name, ["images/train", "labels/train", *extra])
+    print(f"staged {n} files in {time.perf_counter() - start:.0f} s", flush=True)
+    parts = []
+    for name in sources:
+        stems = sorted(p.stem for p in (root / name / "images" / "train").glob("*.jpg"))
+        kept = stems if name == "dut-yolo" else thin_per_clip(stems, s2["thin_every"])
+        print(f"{name}: {len(kept)} of {len(stems)} train images", flush=True)
+        parts.append((root / name, kept))
+    train_list = root / "train_all.txt"
+    paths = train_list_paths(parts)
+    train_list.write_text("".join(f"{p}\n" for p in paths))
+    dut = root / "dut-yolo"
+    val = [f"{dut}/{line.strip().removeprefix('./')}"
+           for line in (dut / "val_clean.txt").read_text().splitlines() if line.strip()]
+    data = write_train_yaml(root, train_list, val)
+    STEP2_RUNS.mkdir(parents=True, exist_ok=True)
+    stop_file = STEP2_RUNS / f"STOP_{s2['name']}"
+
+    def after_epoch() -> None:
+        volume.commit()
+        try:
+            volume.reload()
+        except Exception as error:  # noqa: BLE001  reload refuses while files are open: retry next epoch
+            print(f"volume reload skipped: {error!r}", flush=True)
+        check_stop_file(stop_file)
+
+    cfg = {**cfg_t, "max_epochs": s2["epochs"]}
+    overrides = {k: s2[k] for k in ("imgsz", "batch", "name")} | {"val": False, "patience": 1000}
+    summary = train_full(cfg, data, s2["weights"], STEP2_RUNS, device="0",
+                         on_epoch_end=after_epoch, overrides=overrides)
+    volume.commit()
+    return {"name": s2["name"], "train_images": len(paths), **summary}
+
+
+@app.local_entrypoint()
+def train_step2() -> None:
+    """Runs on the Mac: spawn step 2 (detached-safe), print the call id, save a summary."""
+    import json
+    from datetime import date
+
+    import yaml  # type: ignore[import-untyped]
+
+    cfg = yaml.safe_load(CONFIG_PATH.read_text())
+    s2 = cfg["step2"]
+    call = run_train_step2.with_options(timeout=int(s2["max_hours"] * 3600)).spawn(cfg["train"], s2)
+    print(f"step 2: call id {call.object_id} (stop cleanly: empty file "
+          f"/runs/step2/STOP_{s2['name']} on the Volume)", flush=True)
+    try:
+        result = call.get()
+    except Exception as error:  # noqa: BLE001  recorded + printed, not hidden
+        result = {"error": repr(error)}
+    run_dir = RESULTS_DIR / f"13-step2-{date.today().isoformat()}"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "summary.json").write_text(json.dumps({"step2": s2, "result": result}, indent=2))
+    print(json.dumps(result), flush=True)

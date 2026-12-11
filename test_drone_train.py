@@ -153,3 +153,29 @@ def test_resume_weights_finished_or_empty_run_starts_fresh(tmp_path):
     assert resume_weights(_run(tmp_path / "a", 60), max_epochs=60) is None
     assert resume_weights(_run(tmp_path / "b", 3, last=False), max_epochs=60) is None
     assert resume_weights(tmp_path / "never-started", max_epochs=60) is None
+
+
+# ---------- step 2: lighter data (every 2nd kept frame per video) ----------
+
+def test_thin_per_clip_keeps_every_second_frame_of_every_video():
+    from drone_train import thin_per_clip
+
+    stems = ["b_0060", "a_0000", "a_0040", "a_0080", "a_0120", "b_0000", "b_0030", "c_0000"]
+    # every video keeps its first frame (short videos never vanish), then every 2nd
+    assert thin_per_clip(stems, every=2) == ["a_0000", "a_0080", "b_0000", "b_0060", "c_0000"]
+
+
+def test_train_list_paths_absolute_images_per_source(tmp_path):
+    from drone_train import train_list_paths
+
+    paths = train_list_paths([(tmp_path / "dut", ["00001"]), (tmp_path / "au", ["x_0000"])])
+    assert paths == [f"{tmp_path}/dut/images/train/00001.jpg", f"{tmp_path}/au/images/train/x_0000.jpg"]
+
+
+def test_train_args_step2_can_switch_off_val_and_patience():
+    from drone_train import train_args
+
+    cfg = {"max_epochs": 60, "patience": 20, "imgsz": 640, "batch": 16, "workers": 8,
+           "save_period": 5, "seed": 0}
+    args = train_args(cfg, "yolo26n.pt", {"imgsz": 1280, "val": False, "patience": 1000})
+    assert args["val"] is False and args["patience"] == 1000 and args["epochs"] == 60
