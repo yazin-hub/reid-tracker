@@ -36,3 +36,19 @@ train:
     yolo26n.pt: 4
     yolo26s.pt: 4
     rtdetr-l.pt: 8
+
+# Experiments after step 1 (decided by the user 2026-12-12): same data + stop signal as step 1,
+# ONE change each. Chosen on VAL only.
+experiments:
+  small_1280:               # tiny drones stay 2x bigger for the model
+    weights: yolo26s.pt
+    imgsz: 1280
+    batch: 8                # 4x pixels: batch 16 would not fit the L4's 24 GB
+    name: yolo26s-1280
+    max_hours: 5
+  rtdetr_adamw:             # step-1 RT-DETR went NaN with auto SGD lr 0.01
+    weights: rtdetr-l.pt
+    optimizer: AdamW
+    lr0: 0.0001             # RT-DETR paper setting
+    name: rtdetr-l-adamw
+    max_hours: 8
