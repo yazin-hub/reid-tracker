@@ -60,7 +60,7 @@ def predict_boxes(weights: str, paths: list[Path], cfg_b: dict, dataset: Path,
     """One model over all paths. Fills `gts` (labels need the real image size) on the way."""
     from ultralytics import RTDETR, YOLO
 
-    model = (RTDETR if weights.startswith("rtdetr") else YOLO)(weights)
+    model = (RTDETR if "rtdetr" in Path(weights).as_posix() else YOLO)(weights)
     preds: dict[str, list[Pred]] = {}
     pieces = list(chunks([str(p) for p in paths], BATCH))
     for i, piece in enumerate(pieces, 1):
