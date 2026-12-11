@@ -204,38 +204,50 @@ PAGES = {  # page name -> (kind, size groups or None for all)
 }
 
 
+def make_visuals(dataset: Path, models: Mapping[str, Mapping[str, Sequence[Pred]]], out: Path,
+                 label: str, split: str = "val", clean_list: str | None = "val_clean.txt",
+                 conf: float = DEFAULT_CONF) -> dict:
+    """Pages + charts for one split. The clean chart only if the clean list exists.
+    Returns {series: recall_by_size} so the numbers can be printed and saved."""
+    keys = sorted(k for k in next(iter(models.values())) if k.startswith(f"{split}/"))
+    gts = load_gts(dataset, keys)
+    clean_path = dataset / clean_list if clean_list else None
+    clean = (image_keys_from_list(clean_path.read_text())
+             if clean_path and clean_path.exists() else None)
+    by_model, series = {}, {}
+    for name, preds in models.items():
+        by_model[name] = recall_by_size([(gts[k], preds.get(k, [])) for k in keys], conf)
+        series[f"{name} {split}"] = by_model[name]
+        if clean is not None:
+            series[f"{name} {split}_clean"] = recall_by_size(
+                [(gts[k], preds.get(k, [])) for k in keys if k in clean], conf)
+        exs = outcomes({k: gts[k] for k in keys}, preds, conf)
+        for page, (kind, buckets) in PAGES.items():
+            path = write_page(dataset, pick(exs, kind, buckets, PER_PAGE), gts, preds,
+                              out / f"{name}_{page}.jpg", conf)
+            print(f"wrote {path}" if path else f"{name}_{page}: nothing to show", flush=True)
+    recall_chart(by_model, f"Untrained models: recall by drone size ({label})",
+                 out / "chart_recall_by_size.png")
+    if clean is not None:
+        recall_chart(series, f"Full {split} vs clean {split}, per drone size",
+                     out / "chart_val_vs_clean.png")
+    return series
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Example pages + charts for drone results")
     parser.add_argument("--dataset", type=Path, required=True)
     parser.add_argument("--boxes", type=Path, required=True, help="folder of <model>.json")
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--label", default="DUT val", help="dataset name for chart titles")
     parser.add_argument("--conf", type=float, default=DEFAULT_CONF)
     args = parser.parse_args()
-    dataset, out = args.dataset.expanduser(), args.out.expanduser()
-
     models = {p.stem: load_preds(p) for p in sorted(args.boxes.expanduser().glob("*.json"))}
     if not models:
         raise SystemExit(f"no <model>.json files in {args.boxes}")
-    val_keys = sorted(k for k in next(iter(models.values())) if k.startswith("val/"))
-    clean = image_keys_from_list((dataset / "val_clean.txt").read_text())
-    gts = load_gts(dataset, val_keys)
-
-    by_model, clean_vs_full = {}, {}
-    for name, preds in models.items():
-        images = [(gts[k], preds.get(k, [])) for k in val_keys]
-        by_model[name] = recall_by_size(images, args.conf)
-        clean_vs_full[f"{name} val"] = by_model[name]
-        clean_vs_full[f"{name} val_clean"] = recall_by_size(
-            [(gts[k], preds.get(k, [])) for k in val_keys if k in clean], args.conf)
-        exs = outcomes({k: gts[k] for k in val_keys}, preds, args.conf)
-        for page, (kind, buckets) in PAGES.items():
-            path = write_page(dataset, pick(exs, kind, buckets, PER_PAGE), gts, preds,
-                              out / f"{name}_{page}.jpg", args.conf)
-            print(f"wrote {path}" if path else f"{name}_{page}: nothing to show")
-
-    print(f"wrote {recall_chart(by_model, 'Untrained models: recall by drone size (DUT val)', out / 'chart_recall_by_size.png')}")
-    print(f"wrote {recall_chart(clean_vs_full, 'Full val vs clean val, per drone size', out / 'chart_val_vs_clean.png')}")
-    print(json.dumps(clean_vs_full))
+    series = make_visuals(args.dataset.expanduser(), models, args.out.expanduser(), args.label,
+                          conf=args.conf)
+    print(json.dumps(series))
 
 
 if __name__ == "__main__":
