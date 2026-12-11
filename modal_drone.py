@@ -21,6 +21,7 @@ USAGE
     .venv/bin/modal run --detach modal_drone.py::quickcheck
     .venv/bin/modal run --detach modal_drone.py::inspect_antiuav
     .venv/bin/modal run --detach modal_drone.py::prepare_antiuav
+    .venv/bin/modal run --detach modal_drone.py::baseline_antiuav
 """
 
 from __future__ import annotations
@@ -401,3 +402,52 @@ def prepare_antiuav() -> None:
     print(f"totals {totals}")
     print(f"length mismatches: {len(mismatches)} {mismatches[:5]}")
     print(f"recipe -> {RECIPE_PATH}   report -> {run_dir}")
+
+
+BASELINE_DIR = RESULTS_DIR / "01-baseline-2026-12-11"  # Anti-UAV columns join the DUT baseline
+
+
+@app.function(image=gpu_image, gpu=BASELINE_GPU, cpu=4, volumes={VOLUME_ROOT: volume},
+              timeout=BASELINE_TIMEOUT_S)
+def run_baseline_antiuav(cfg: dict) -> dict:
+    """SAME locked baseline settings as DUT, on Anti-UAV val + test (no clean lists there)."""
+    import time
+
+    from drone_baseline import run_models
+    from drone_data import copy_parallel
+
+    b = {**cfg["baseline"], "splits": list(ANTIUAV_SPLITS), "subsets": {}}
+    local = Path("/tmp/antiuav-yolo")
+    parts = [f"{kind}/{s}" for s in ANTIUAV_SPLITS for kind in ("images", "labels")]
+    start = time.perf_counter()
+    n = copy_parallel(ANTIUAV_ON_VOLUME, local, parts)
+    print(f"staged {n} files on local disk in {time.perf_counter() - start:.0f} s", flush=True)
+    results = run_models(b, local, Path(VOLUME_ROOT) / "results" / "baseline-antiuav")
+    volume.commit()
+    return results
+
+
+@app.local_entrypoint()
+def baseline_antiuav() -> None:
+    """Runs on the Mac: Anti-UAV columns of the baseline, saved next to the DUT baseline."""
+    import json
+
+    import yaml  # type: ignore[import-untyped]
+
+    from drone_eval import scores_table
+
+    cfg = yaml.safe_load(CONFIG_PATH.read_text())
+    if cfg["ultralytics"] != ULTRALYTICS_VERSION:
+        raise SystemExit("drone_config.yaml and the image disagree on the Ultralytics version")
+    results = run_baseline_antiuav.remote(cfg)
+    speeds = {m: r.pop("_speed") for m, r in results.items()}
+    renamed = {m: {f"antiuav_{s}": v for s, v in r.items()} for m, r in results.items()}
+    out = BASELINE_DIR / "antiuav"
+    out.mkdir(parents=True, exist_ok=True)
+    table = scores_table(renamed)
+    (out / "scores.json").write_text(json.dumps(
+        {"config": cfg, "results": renamed, "speed_on_modal_l4": speeds}, indent=2))
+    (out / "table.md").write_text(f"# Baseline on Anti-UAV300 RGB (official val/test, 1 frame "
+                                  f"per 2 s), same locked settings as DUT\n\n{table}\n")
+    print(table)
+    print(f"saved {out}")
