@@ -94,3 +94,35 @@ def test_summarize_results_finds_best_epoch():
     s = summarize_results(csv_text)
     assert s == {"epochs_run": 3, "best_epoch_map50": 2, "best_map50": 0.40,
                  "best_epoch_map50_95": 3, "best_map50_95": 0.22}
+
+
+# ---------- experiments after step 1 (1280, RT-DETR AdamW) ----------
+
+
+def test_train_args_applies_experiment_overrides():
+    from drone_train import train_args
+
+    cfg = {"max_epochs": 60, "patience": 20, "imgsz": 640, "batch": 16, "workers": 8,
+           "save_period": 5, "seed": 0}
+    args = train_args(cfg, "yolo26s.pt", {"imgsz": 1280, "batch": 8, "name": "yolo26s-1280"})
+    assert args["imgsz"] == 1280 and args["batch"] == 8 and args["name"] == "yolo26s-1280"
+    assert args["epochs"] == 60 and args["patience"] == 20
+    assert "optimizer" not in args  # only set when an experiment asks for it
+
+
+def test_train_args_default_name_is_weights_stem():
+    from drone_train import train_args
+
+    cfg = {"max_epochs": 1, "patience": 1, "imgsz": 64, "batch": 1, "workers": 0,
+           "save_period": 1, "seed": 0}
+    args = train_args(cfg, "rtdetr-l.pt", {"optimizer": "AdamW", "lr0": 0.0001})
+    assert args["name"] == "rtdetr-l" and args["optimizer"] == "AdamW" and args["lr0"] == 0.0001
+
+
+def test_check_stop_file_raises_only_when_file_exists(tmp_path):
+    from drone_train import StopRequested, check_stop_file
+
+    check_stop_file(tmp_path / "STOP_x")  # no file: nothing happens
+    (tmp_path / "STOP_x").write_text("")
+    with pytest.raises(StopRequested):
+        check_stop_file(tmp_path / "STOP_x")

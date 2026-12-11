@@ -614,7 +614,7 @@ STEP1_RUNS = Path(VOLUME_ROOT) / "runs" / "step1"  # weights + results.csv, save
 
 @app.function(image=gpu_image, gpu=BASELINE_GPU, cpu=8, memory=32768,
               volumes={VOLUME_ROOT: volume}, timeout=8 * 3600)
-def run_train_step1(cfg_t: dict, weights: str) -> dict:
+def run_train_step1(cfg_t: dict, weights: str, overrides: dict | None = None) -> dict:
     """Step 1: one model on DUT train; stop signal = DUT clean val + spread Anti-UAV val.
     Data staged on local disk; the run folder lives on the Volume and is committed after
     every epoch, so a timeout or crash loses at most one epoch."""
@@ -636,10 +636,23 @@ def run_train_step1(cfg_t: dict, weights: str) -> dict:
     print(f"{weights}: stop-signal val = {len(val)} images", flush=True)
     data = write_train_yaml(root, dut / "images" / "train", val)
     STEP1_RUNS.mkdir(parents=True, exist_ok=True)
+    from drone_train import check_stop_file, train_args
+
+    name = train_args(cfg_t, weights, overrides)["name"]
+    stop_file = STEP1_RUNS / f"STOP_{name}"  # `modal volume put` an empty file to stop cleanly
+
+    def after_epoch() -> None:
+        volume.commit()
+        try:
+            volume.reload()  # see a STOP file written from the Mac
+        except Exception as error:  # noqa: BLE001  reload refuses while files are open: retry next epoch
+            print(f"volume reload skipped: {error!r}", flush=True)
+        check_stop_file(stop_file)
+
     summary = train_full(cfg_t, data, weights, STEP1_RUNS, device="0",
-                         on_epoch_end=volume.commit)
+                         on_epoch_end=after_epoch, overrides=overrides)
     volume.commit()
-    return {"weights": weights, "stop_val_images": len(val), **summary}
+    return {"weights": weights, "name": name, "stop_val_images": len(val), **summary}
 
 
 @app.local_entrypoint()
@@ -741,3 +754,29 @@ def inspect_halmstad() -> None:
     run_dir.mkdir(parents=True, exist_ok=True)
     (run_dir / "inspect.json").write_text(json.dumps(result, indent=2, default=str))
     print(json.dumps(result, indent=2, default=str)[:5000])
+
+
+@app.local_entrypoint()
+def train_experiment(name: str) -> None:
+    """Runs on the Mac: ONE experiment from drone_config.yaml `experiments:` (same data and stop
+    signal as step 1). Prints the call id so it can be cancelled cleanly."""
+    import json
+    from datetime import date
+
+    import yaml  # type: ignore[import-untyped]
+
+    cfg = yaml.safe_load(CONFIG_PATH.read_text())
+    exp = cfg["experiments"][name]
+    call = run_train_step1.with_options(timeout=int(exp["max_hours"] * 3600)).spawn(
+        cfg["train"], exp["weights"], exp)
+    print(f"{name}: call id {call.object_id} (stop cleanly: put an empty file at "
+          f"/runs/step1/STOP_{exp['name']} on the Volume)", flush=True)
+    try:
+        result = call.get()
+    except Exception as error:  # noqa: BLE001  recorded + printed, not hidden
+        result = {"name": name, "error": repr(error)}
+    run_dir = RESULTS_DIR / f"08-experiment-{name}-{date.today().isoformat()}"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "summary.json").write_text(json.dumps({"experiment": exp, "result": result},
+                                                     indent=2))
+    print(json.dumps(result), flush=True)

@@ -82,21 +82,41 @@ def summarize_results(csv_text: str) -> dict:
             "best_map50_95": float(b95["metrics/mAP50-95(B)"])}
 
 
+class StopRequested(RuntimeError):
+    """Raised between epochs when a STOP file exists: a clean, NON-retried stop on Modal
+    (stopping the container makes Modal re-run the job; a Python exception does not)."""
+
+
+def check_stop_file(path: Path) -> None:
+    if path.exists():
+        raise StopRequested(f"stop requested by {path}")
+
+
+TRAIN_KEYS = ("imgsz", "batch", "optimizer", "lr0", "name")  # what an experiment may change
+
+
+def train_args(cfg_t: dict, weights: str, overrides: dict | None = None) -> dict:
+    """Ultralytics train() arguments: the locked config plus an experiment's overrides."""
+    extra = {k: v for k, v in (overrides or {}).items() if k in TRAIN_KEYS}
+    return {"epochs": cfg_t["max_epochs"], "patience": cfg_t["patience"],
+            "imgsz": cfg_t["imgsz"], "batch": cfg_t["batch"], "workers": cfg_t["workers"],
+            "save_period": cfg_t["save_period"], "seed": cfg_t["seed"],
+            "name": Path(weights).stem, **extra}
+
+
 def train_full(cfg_t: dict, data: Path, weights: str, project: Path, device: str | None = None,
-               on_epoch_end=None) -> dict:
-    """Step 1 training of ONE model; returns the results summary. `on_epoch_end` (optional)
-    runs after every epoch, e.g. to save progress to the Modal Volume."""
+               on_epoch_end=None, overrides: dict | None = None) -> dict:
+    """Train ONE model; returns the results summary. `on_epoch_end` (optional) runs after every
+    epoch, e.g. to save progress to the Modal Volume and check for a STOP file."""
     from ultralytics import RTDETR, YOLO
 
     model = (RTDETR if weights.startswith("rtdetr") else YOLO)(weights)
     if on_epoch_end is not None:
         model.add_callback("on_fit_epoch_end", lambda trainer: on_epoch_end())
-    name = Path(weights).stem
-    model.train(data=str(data), epochs=cfg_t["max_epochs"], patience=cfg_t["patience"],
-                imgsz=cfg_t["imgsz"], batch=cfg_t["batch"], workers=cfg_t["workers"],
-                save_period=cfg_t["save_period"], seed=cfg_t["seed"], project=str(project),
-                name=name, exist_ok=True, device=device, verbose=False)
-    return summarize_results((project / name / "results.csv").read_text())
+    args = train_args(cfg_t, weights, overrides)
+    model.train(data=str(data), project=str(project), exist_ok=True, device=device,
+                verbose=False, **args)
+    return summarize_results((project / args["name"] / "results.csv").read_text())
 
 
 def estimate_run(train_s: float, fraction: float, val_s: float, epochs: int,
