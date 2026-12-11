@@ -50,3 +50,47 @@ def test_link_subset_fails_when_label_missing(tmp_path):
     (src / "images" / "train" / "00000.jpg").write_text("x")
     with pytest.raises(FileNotFoundError, match="00000"):
         link_subset(src, tmp_path / "dst", {"train": 1})
+
+
+# ---------- step 1 training: the balanced stop-signal val set ----------
+
+
+def test_spread_pick_takes_evenly_spaced_items():
+    from drone_train import spread_pick
+
+    assert spread_pick(list(range(25)), 5) == [0, 5, 10, 15, 20]
+    assert spread_pick([1, 2], 5) == [1, 2]  # fewer than n: all
+
+
+def test_stop_val_paths_mixes_clean_dut_and_spread_antiuav(tmp_path):
+    from drone_train import stop_val_paths
+
+    dut, au = tmp_path / "dut-yolo", tmp_path / "antiuav-yolo"
+    stems = [f"clipA_{i * 40:04d}" for i in range(10)] + [f"clipB_{i * 40:04d}" for i in range(3)]
+    paths = stop_val_paths(dut, "./images/val/00001.jpg\n./images/val/00007.jpg\n", au, stems,
+                           per_clip=2)
+    assert paths == [
+        f"{au}/images/val/clipA_0000.jpg", f"{au}/images/val/clipA_0200.jpg",
+        f"{au}/images/val/clipB_0000.jpg", f"{au}/images/val/clipB_0040.jpg",
+        f"{dut}/images/val/00001.jpg", f"{dut}/images/val/00007.jpg"]
+
+
+def test_write_train_yaml_points_to_train_folder_and_val_list(tmp_path):
+    from drone_train import write_train_yaml
+
+    path = write_train_yaml(tmp_path, tmp_path / "dut-yolo" / "images" / "train",
+                            ["/x/images/val/a.jpg", "/y/images/val/b.jpg"])
+    text = path.read_text()
+    assert (tmp_path / "val_stop.txt").read_text() == "/x/images/val/a.jpg\n/y/images/val/b.jpg\n"
+    assert f"train: {tmp_path}/dut-yolo/images/train" in text
+    assert f"val: {tmp_path}/val_stop.txt" in text and "0: UAV" in text
+
+
+def test_summarize_results_finds_best_epoch():
+    from drone_train import summarize_results
+
+    csv_text = ("epoch, metrics/mAP50(B), metrics/mAP50-95(B)\n"
+                "1, 0.10, 0.05\n2, 0.40, 0.20\n3, 0.35, 0.22\n")
+    s = summarize_results(csv_text)
+    assert s == {"epochs_run": 3, "best_epoch_map50": 2, "best_map50": 0.40,
+                 "best_epoch_map50_95": 3, "best_map50_95": 0.22}

@@ -26,3 +26,13 @@ train:
   workers: 8                # data-loading processes (the Modal job gets 8 CPUs)
   quick_fraction: 0.25      # quick check: 1 epoch on a quarter of train
   planned_epochs: [50, 100] # estimated in the quick check, decided afterwards
+  # step 1 (decided 2026-12-12): DUT train only; stop signal = DUT clean val + spread Anti-UAV val
+  max_epochs: 60            # ceiling; early stopping usually ends sooner
+  patience: 20              # stop after 20 epochs without improvement (small val is noisy)
+  save_period: 5            # a copy every 5 epochs for the per-size check on full DUT val
+  stop_val_per_clip: 5      # Anti-UAV val frames per clip in the stop signal (~335 of 1561)
+  seed: 0
+  max_hours:                # HARD stop per model (Modal timeout) = the cost ceiling (~$1/h)
+    yolo26n.pt: 4
+    yolo26s.pt: 4
+    rtdetr-l.pt: 8
