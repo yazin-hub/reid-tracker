@@ -1131,3 +1131,26 @@ def train_step2() -> None:
     run_dir.mkdir(parents=True, exist_ok=True)
     (run_dir / "summary.json").write_text(json.dumps({"step2": s2, "result": result}, indent=2))
     print(json.dumps(result), flush=True)
+
+
+@app.function(image=inspect_image, volumes={VOLUME_ROOT: volume}, cpu=1, timeout=10 * 60)
+def pack_run_plots(runs: str) -> str:
+    """Zip every NON-weight file of a runs folder (csv, png, jpg, yaml) into /results, so the
+    Mac downloads one file instead of hundreds (weights stay on the Volume)."""
+    import zipfile
+
+    src = Path(VOLUME_ROOT) / runs
+    out = Path(VOLUME_ROOT) / "results" / f"{runs.replace('/', '-')}-plots.zip"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as zf:
+        for path in sorted(src.rglob("*")):
+            if path.is_file() and path.suffix != ".pt":
+                zf.write(path, path.relative_to(src))
+    volume.commit()
+    return f"/results/{out.name} ({out.stat().st_size / 1e6:.1f} MB)"
+
+
+@app.local_entrypoint()
+def pack_plots(runs: str = "runs/step1") -> None:
+    """Runs on the Mac: `modal run modal_drone.py::pack_plots --runs runs/step1`."""
+    print(pack_run_plots.remote(runs))
