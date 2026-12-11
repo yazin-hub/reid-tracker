@@ -106,3 +106,22 @@ def test_write_page_nothing_to_show_returns_none(tmp_path):
     from drone_viz import write_page
 
     assert write_page(tmp_path, [], {}, {}, tmp_path / "p.jpg", 0.25) is None
+
+
+def test_make_visuals_without_clean_list_skips_clean_chart(tmp_path):
+    from drone_viz import make_visuals
+
+    for split in ("val",):
+        (tmp_path / "images" / split).mkdir(parents=True)
+        (tmp_path / "labels" / split).mkdir(parents=True)
+        cv2.imwrite(str(tmp_path / "images" / split / "c_0000.jpg"),
+                    np.full((480, 640, 3), 128, np.uint8))
+        (tmp_path / "labels" / split / "c_0000.txt").write_text("0 0.5 0.5 0.05 0.05\n")
+    drone = Box(304, 228, 336, 252)
+    models = {"m": {"val/c_0000": [Pred(drone, 0.9)]}}
+    series = make_visuals(tmp_path, models, tmp_path / "out", "fake", clean_list=None)
+    # label box = 32 x 24 px -> sqrt(area) ~ 28 px -> "small"
+    assert series == {"m val": {"small": (1, 1), "medium": (0, 0), "large": (0, 0)}}
+    assert (tmp_path / "out" / "chart_recall_by_size.png").exists()
+    assert not (tmp_path / "out" / "chart_val_vs_clean.png").exists()
+    assert (tmp_path / "out" / "m_hits_small.jpg").exists()
