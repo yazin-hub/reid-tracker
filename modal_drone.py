@@ -705,7 +705,7 @@ def inspect_halmstad_remote() -> dict:
         if vis_mat:
             zf.extract(vis_mat, "/tmp/h")
             try:
-                from mcos_decoder import load_groundtruth
+                from mcos_decoder import load_groundtruth  # type: ignore[import-not-found]  # Modal only
 
                 boxes = load_groundtruth(f"/tmp/h/{vis_mat}")
                 label.update(frames=len(boxes), present=sum(b is not None for b in boxes),
