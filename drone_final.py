@@ -22,6 +22,17 @@ def run_name(weights: str) -> str:
     return path.parent.parent.name if path.name in ("best.pt", "last.pt") else path.stem
 
 
+def combine_runs(*runs: Mapping) -> dict[str, dict]:
+    """Join DUT/Anti-UAV results of several jobs (one job per image size) into one."""
+    out: dict[str, dict] = {"dut": {}, "antiuav": {}}
+    for run in runs:
+        for d in out:
+            if set(out[d]) & set(run[d]):
+                raise ValueError(f"model scored twice in {d}: {set(out[d]) & set(run[d])}")
+            out[d] = {**out[d], **run[d]}
+    return out
+
+
 def merge_final(dut_au: Mapping, halm: Mapping, labels: Mapping[str, str]) -> dict[str, Row]:
     """One flat row per model. A model missing from any result is an error (never blank)."""
     rows: dict[str, Row] = {}
