@@ -29,6 +29,8 @@ def test_merge_final_one_flat_row_per_model_in_label_order():
                       W1: {"test": _s(0.9, 0.95, small=0.9), "test_clean": _s(0.97, 0.98)}},
               "antiuav": {W0: {"test": _s(0.6, 0.5)}, W1: {"test": _s(0.8, 0.7)}}}
     halm = {"yolo26s": {"drones_by_distance": {"DISTANT": _s(0.1, 0.2), "all": _s(0.5, 0.6)},
+                        "drones_by_distance_iou01": {"DISTANT": _s(0.1, 0.25),
+                                                     "all": _s(0.5, 0.7)},
                         "lookalike_alarms": {"BIRD": {"share": 0.3, "on_object": 4,
                                                       "alarms": 5, "frames": 10,
                                                       "frames_with_alarm": 3}}},
@@ -44,6 +46,8 @@ def test_merge_final_one_flat_row_per_model_in_label_order():
     assert rows["step 1"]["Anti-UAV test recall"] == 0.7
     assert rows["step 1"]["Halmstad DISTANT recall"] == 0.6
     assert rows["untrained"]["Halmstad bird frames with alarm"] == 0.3
+    assert rows["untrained"]["Halmstad DISTANT recall (IoU 0.1)"] == 0.25
+    assert "Halmstad DISTANT recall (IoU 0.1)" not in rows["step 1"]  # old results: no column
 
 
 def test_merge_final_missing_model_is_an_error_not_a_blank():

@@ -25,6 +25,7 @@ from drone_eval import (
     yolo_line_to_box,
 )
 
+LOOSE_IOU = 0.1  # Halmstad labels are loose (~3.8x the drone area): also report "on the drone"
 ON_OBJECT_IOU = 0.1  # a "drone" box overlapping the bird/plane this much = it boxed that object
 Meta = Mapping[str, tuple[str, str]]  # video -> (class, distance)
 
