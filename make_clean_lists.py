@@ -14,8 +14,8 @@ WHAT IT WRITES
 
 USAGE
     .venv/bin/python make_clean_lists.py \
-        --report ~/Desktop/omokai/reid-experiments/dut-report \
-        --dataset ~/Desktop/omokai/dut-yolo
+        --report ~/Desktop/omokai/drone/experiments/dut-report \
+        --dataset ~/Desktop/omokai/drone/data/dut-yolo
 """
 
 from __future__ import annotations

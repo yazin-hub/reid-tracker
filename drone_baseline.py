@@ -9,7 +9,7 @@ from those same boxes, which saves GPU time. Raw boxes are saved as JSON for lat
 failure analysis (which drones were missed, which false alarms).
 
 USAGE (Mac smoke test, a few images per split, CPU)
-    .venv/bin/python drone_baseline.py --dataset ~/Desktop/omokai/dut-yolo --limit 3 \
+    .venv/bin/python drone_baseline.py --dataset ~/Desktop/omokai/drone/data/dut-yolo --limit 3 \
         --out /tmp/baseline-smoke --models yolo26n.pt
 """
 

@@ -12,8 +12,8 @@ Inputs are the saved boxes from the baseline (or later the trained models) + the
 on the Mac. Outputs go OUTSIDE git.
 
 USAGE
-    RUN=~/Desktop/omokai/reid-experiments/drone-results/01-baseline-2026-12-11
-    .venv/bin/python drone_viz.py --dataset ~/Desktop/omokai/dut-yolo \
+    RUN=~/Desktop/omokai/drone/experiments/drone-results/01-baseline-2026-12-11
+    .venv/bin/python drone_viz.py --dataset ~/Desktop/omokai/drone/data/dut-yolo \
         --boxes $RUN/boxes --out $RUN/visuals
 """
 

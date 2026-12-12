@@ -37,11 +37,11 @@ Press `q` in the video window to quit.
 Fine-tune a detector for drones in the sky seen from the ground, then reuse the tracker.
 Data: [DUT Anti-UAV](https://github.com/wangdongdut/DUT-Anti-UAV) (Apache-2.0; Zhao et al.,
 "Vision-based Anti-UAV Detection and Tracking", IEEE T-ITS 2022), kept outside git in
-`~/Desktop/omokai/dut-dataset/{train,val,test}/{img,xml}` (5200 / 2600 / 2200 images).
+`~/Desktop/omokai/drone/data/dut-dataset/{train,val,test}/{img,xml}` (5200 / 2600 / 2200 images).
 
 ```
-.venv/bin/python convert_voc.py      # D2: VOC XML -> YOLO labels in ~/Desktop/omokai/dut-yolo (+ data.yaml)
-.venv/bin/python dataset_report.py   # D2b: whole-dataset report -> ~/Desktop/omokai/reid-experiments/dut-report
+.venv/bin/python convert_voc.py      # D2: VOC XML -> YOLO labels in ~/Desktop/omokai/drone/data/dut-yolo (+ data.yaml)
+.venv/bin/python dataset_report.py   # D2b: whole-dataset report -> ~/Desktop/omokai/drone/experiments/dut-report
 .venv/bin/python -m pytest test_convert_voc.py test_dataset_report.py
 ```
 
