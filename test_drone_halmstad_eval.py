@@ -4,6 +4,7 @@ import pytest
 
 from drone_eval import Box, Pred
 from drone_halmstad_eval import (
+    LOOSE_IOU,
     distractor_alarms,
     drone_scores_by_distance,
     other_line_to_box,
@@ -44,6 +45,15 @@ def test_drone_scores_by_distance_only_drone_videos_split_by_distance():
     s = drone_scores_by_distance(gts, preds, meta, conf=0.25)
     assert s["CLOSE"].recall == 1.0 and s["DISTANT"].recall == 0.0
     assert s["all"].n_gt == 2 and set(s) == {"CLOSE", "DISTANT", "all"}
+
+
+def test_loose_label_tight_prediction_missed_at_05_found_at_loose_iou():
+    """Halmstad: label ~3.8x the drone's area; the model boxes the drone tightly inside it."""
+    meta = {"V_DRONE_001": ("DRONE", "MEDIUM")}
+    label, tight = Box(100, 100, 140, 140), Box(110, 110, 130, 130)   # IoU = 400/1600 = 0.25
+    gts, preds = {"test/V_DRONE_001_0000": [label]}, {"test/V_DRONE_001_0000": [Pred(tight, .9)]}
+    assert drone_scores_by_distance(gts, preds, meta, conf=0.25)["all"].recall == 0.0
+    assert drone_scores_by_distance(gts, preds, meta, 0.25, LOOSE_IOU)["all"].recall == 1.0
 
 
 def test_distractor_alarms_counts_frames_and_hits_on_the_object():

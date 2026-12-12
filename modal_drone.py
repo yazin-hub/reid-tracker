@@ -1172,6 +1172,7 @@ def run_halmstad_test(cfg_b: dict, models: dict[str, int], recipe_csv: str, tag:
     from drone_eval import Box, image_key
     from drone_final import run_name
     from drone_halmstad_eval import (
+        LOOSE_IOU,
         distractor_alarms,
         drone_scores_by_distance,
         other_line_to_box,
@@ -1205,6 +1206,8 @@ def run_halmstad_test(cfg_b: dict, models: dict[str, int], recipe_csv: str, tag:
         results[name] = {
             "drones_by_distance": {g: asdict(s) for g, s in drone_scores_by_distance(
                 gts, preds, meta, cfg_b["score_conf"], cfg_b["iou_hit"]).items()},
+            "drones_by_distance_iou01": {g: asdict(s) for g, s in drone_scores_by_distance(
+                gts, preds, meta, cfg_b["score_conf"], LOOSE_IOU).items()},
             "lookalike_alarms": distractor_alarms(keys, preds, others, meta, cfg_b["score_conf"]),
         }
     by_size = make_visuals(local, all_preds, out, f"Halmstad test ({tag})", split="test",

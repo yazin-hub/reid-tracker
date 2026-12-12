@@ -42,6 +42,8 @@ def merge_final(dut_au: Mapping, halm: Mapping, labels: Mapping[str, str]) -> di
         for d in (*DISTANCES, "all"):
             if d in by_dist:
                 row[f"Halmstad {d} recall"] = by_dist[d]["recall"]
+        for d, s in h.get("drones_by_distance_iou01", {}).items():
+            row[f"Halmstad {d} recall (IoU 0.1)"] = s["recall"]
         if "all" in by_dist:
             row["Halmstad drone precision"] = by_dist["all"]["precision"]
         for cls in LOOKALIKES:
