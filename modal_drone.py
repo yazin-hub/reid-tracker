@@ -1248,7 +1248,7 @@ def final_test(confirm: str = "") -> None:
 
     import yaml  # type: ignore[import-untyped]
 
-    from drone_final import final_chart, final_table, merge_final
+    from drone_final import combine_runs, final_chart, final_table, merge_final
 
     if confirm != "once":
         raise SystemExit("FINAL TEST runs once. Start it with: --confirm once")
@@ -1262,16 +1262,18 @@ def final_test(confirm: str = "") -> None:
         raise SystemExit(f"step 2 has {done} of {s2['epochs']} epochs: wait until it finishes")
     labels = {"yolo26s.pt": "untrained",
               str(STEP1_RUNS / "yolo26s-1280" / "weights" / "best.pt"): "step 1 (DUT only)",
-              str(STEP2_RUNS / s2["name"] / "weights" / "last.pt"): "step 2 (all data)"}
-    imgsz = s2["imgsz"]
-    overrides = {"models": list(labels), "splits": ["test"],
-                 "subsets": {"test_clean": "test_clean.txt"}, "imgsz": imgsz}
-    c1 = run_baseline_variant.spawn(cfg, overrides, "final")
-    c2 = run_halmstad_test.spawn(cfg["baseline"], {w: imgsz for w in labels},
-                                 HALMSTAD_RECIPE.read_text(), "final")
-    print(f"final test: DUT+Anti-UAV call {c1.object_id}, Halmstad call {c2.object_id}",
-          flush=True)
-    dut_au, halm = c1.get(), c2.get()
+              str(STEP2_RUNS / s2["name"] / "weights" / "last.pt"): "step 2 (all data)",
+              str(STEP1_RUNS / "rtdetr-l-adamw" / "weights" / "best.pt"): "RT-DETR (DUT only)"}
+    sizes = {w: (cfg["baseline"]["imgsz"] if "rtdetr" in w else s2["imgsz"]) for w in labels}
+    calls = [run_baseline_variant.spawn(
+        cfg, {"models": [w for w in labels if sizes[w] == size], "splits": ["test"],
+              "subsets": {"test_clean": "test_clean.txt"}, "imgsz": size}, f"final-{size}")
+        for size in sorted(set(sizes.values()))]
+    c_h = run_halmstad_test.spawn(cfg["baseline"], sizes, HALMSTAD_RECIPE.read_text(), "final")
+    print(f"final test: DUT+Anti-UAV calls {[c.object_id for c in calls]}, Halmstad call "
+          f"{c_h.object_id}", flush=True)
+    dut_au, halm = combine_runs(*[c.get() for c in calls]), c_h.get()
+    imgsz = sizes
     speeds = {d: {m: s.pop("_speed", None) for m, s in res.items()} for d, res in dut_au.items()}
     rows = merge_final(dut_au, halm, labels)
     FINAL_DIR.mkdir(parents=True)
@@ -1279,9 +1281,9 @@ def final_test(confirm: str = "") -> None:
         {"labels": labels, "imgsz": imgsz, "rows": rows, "dut_antiuav": dut_au,
          "halmstad": halm, "speed_modal_l4": speeds}, indent=2))
     table = final_table(rows)
-    (FINAL_DIR / "table.md").write_text("# FINAL TEST (run once): small 1280, before -> after\n\n"
-                                        f"{table}\n")
+    (FINAL_DIR / "table.md").write_text(
+        f"# FINAL TEST (run once): small 1280 before -> after, + RT-DETR\n\n{table}\n")
     final_chart(rows, FINAL_DIR / "chart_final.png")
     print(table)
     print(f"saved {FINAL_DIR}; boxes + Halmstad pictures on the Volume: /results/"
-          "baseline-final-dut, baseline-final-au, halmstad-test-final")
+          "baseline-final-<imgsz>-dut/-au, halmstad-test-final")

@@ -71,3 +71,20 @@ def test_final_chart_writes_png(tmp_path):
             "step 1": {"DUT test AP50": 0.9, "Halmstad bird frames with alarm": 0.1}}
     out = final_chart(rows, tmp_path / "c.png")
     assert out.exists() and out.stat().st_size > 1000
+
+
+def test_combine_runs_joins_models_from_jobs_with_different_imgsz():
+    from drone_final import combine_runs
+
+    a = {"dut": {"m1": {"test": 1}}, "antiuav": {"m1": {"test": 2}}}
+    b = {"dut": {"m2": {"test": 3}}, "antiuav": {"m2": {"test": 4}}}
+    assert combine_runs(a, b) == {"dut": {"m1": {"test": 1}, "m2": {"test": 3}},
+                                  "antiuav": {"m1": {"test": 2}, "m2": {"test": 4}}}
+
+
+def test_combine_runs_same_model_twice_is_an_error():
+    from drone_final import combine_runs
+
+    a = {"dut": {"m1": {}}, "antiuav": {"m1": {}}}
+    with pytest.raises(ValueError):
+        combine_runs(a, a)
