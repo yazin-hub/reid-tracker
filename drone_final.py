@@ -26,7 +26,7 @@ def combine_runs(*runs: Mapping) -> dict[str, dict]:
     """Join DUT/Anti-UAV results of several jobs (one job per image size) into one."""
     out: dict[str, dict] = {"dut": {}, "antiuav": {}}
     for run in runs:
-        for d in out:
+        for d in ("dut", "antiuav"):
             if set(out[d]) & set(run[d]):
                 raise ValueError(f"model scored twice in {d}: {set(out[d]) & set(run[d])}")
             out[d] = {**out[d], **run[d]}
