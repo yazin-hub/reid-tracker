@@ -73,6 +73,41 @@ Data: [DUT Anti-UAV](https://github.com/wangdongdut/DUT-Anti-UAV) (Apache-2.0; Z
   thinner than 1:5. Checks: 7 tests (fingerprint stable / brightness-proof / mirror is far,
   nearest match, counting, box table maths, odd shapes); runs in ~30 s on the Mac.
 
+### Drone results (final test, run once, 2026-12-12)
+
+| | untrained | stage 1 (DUT only) | **stage 2 (final)** | RT-DETR (DUT only) |
+|---|---|---|---|---|
+| DUT test AP50 | .18 | .97 | .97 | .98 |
+| DUT **clean** test AP50 (no train twins) | .32 | .95 | .94 | .96 |
+| Anti-UAV test AP50 / recall / precision | .49 / .36 / .68 | .90 / .85 / .95 | **.95 / .90 / .98** | .86 / .85 / .86 |
+| Halmstad drones found, medium / distant (IoU 0.1) | .65 / .00 | .93 / .04 | **.99** / .12 | .96 / **.49** |
+| Birds / planes / helicopters called "drone" (% frames) | 54 / 50 / 62 | 36 / 50 / 67 | **0 / 0 / 1.5** | 93 / 79 / 96 |
+| Speed, MacBook M2 (PyTorch, end-to-end) | 17 FPS | 17 FPS | 17 FPS | 10 FPS |
+
+All rows: YOLO26 small @1280 except RT-DETR-L @640. Ruler (`drone_eval.py`): class-agnostic,
+IoU 0.5, conf 0.25, small = under 32 px. **Stage 1** = 4 candidates (nano/small @640, small @1280,
+RT-DETR) fine-tuned on DUT train, chosen on validation only (small @1280: best tiny-drone recall
+and Anti-UAV AP, still live on a laptop). **Stage 2** = the winner retrained fresh from COCO on
+DUT + Anti-UAV300 RGB train + Halmstad train (11,431 images), same 60 epochs, no validation.
+Test sets touched once (`modal_drone.py::final_test --confirm once`, refuses a second run).
+
+Honest limits: distant drones (13-22 px) only 12%; Halmstad labels are loose (~4x the drone's
+area), stage 2 learned that box style (-1 pt on DUT clean); Halmstad test shares recording sites
+with its train part; DUT test has train twins (use the clean row).
+
+Extra data: [Anti-UAV300](https://github.com/ZhaoJ9014/Anti-UAV) (MIT repo, colour videos only,
+official split), [Halmstad drone dataset](https://github.com/DroneDetectionThesis/Drone-detection-dataset)
+(CC0, Svanstrom et al. 2021; split by video, last 20% of every class x distance group = test,
+frame lists in `recipes/`). Some Halmstad airplane/helicopter clips come from a YouTube channel.
+
+Code map: `convert_voc.py` / `convert_antiuav.py` / `convert_halmstad.py` (labels -> YOLO),
+`dataset_report.py` + `make_clean_lists.py` (leakage, clean lists), `drone_eval.py` (scoring),
+`drone_baseline.py`, `drone_train.py`, `drone_leakage.py`, `drone_halmstad_eval.py`,
+`drone_final.py`, `drone_viz.py`, `drone_config.yaml`; `modal_drone.py` = all GPU jobs on
+Modal (L4). Data, weights and results stay outside git in `~/Desktop/omokai/drone/`.
+Known follow-up: `modal_drone.py` is ~1,300 lines (over the 800-line rule): split into
+data / train / eval job files.
+
 ## Decision log
 
 - **Module 0 (setup):** Python venv, Apple Silicon so PyTorch uses MPS instead of CUDA.
