@@ -13,8 +13,8 @@ WHAT IT DOES
     (same file, no extra disk, uploads like a normal file), labels are new small files.
 
 INPUTS
-    --src ~/Desktop/omokai/dut-dataset   (train|val|test / img/*.jpg + xml/*.xml)
-    --out ~/Desktop/omokai/dut-yolo
+    --src ~/Desktop/omokai/drone/data/dut-dataset   (train|val|test / img/*.jpg + xml/*.xml)
+    --out ~/Desktop/omokai/drone/data/dut-yolo
 
 OUTPUTS
     out/images/<split>/*.jpg  out/labels/<split>/*.txt  out/data.yaml  + a printed report
@@ -145,8 +145,8 @@ def data_yaml(out: Path) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="DUT Anti-UAV VOC XML -> YOLO labels")
-    parser.add_argument("--src", type=Path, default=Path("~/Desktop/omokai/dut-dataset"))
-    parser.add_argument("--out", type=Path, default=Path("~/Desktop/omokai/dut-yolo"))
+    parser.add_argument("--src", type=Path, default=Path("~/Desktop/omokai/drone/data/dut-dataset"))
+    parser.add_argument("--out", type=Path, default=Path("~/Desktop/omokai/drone/data/dut-yolo"))
     args = parser.parse_args()
     src, out = args.src.expanduser(), args.out.expanduser()
     for split in SPLITS:

@@ -13,10 +13,10 @@ WHAT IT DOES
     SIDE BY SIDE for a human check: code flags, eyes decide.
 
 INPUTS
-    --src ~/Desktop/omokai/dut-dataset (train|val|test / img + xml)
+    --src ~/Desktop/omokai/drone/data/dut-dataset (train|val|test / img + xml)
 
 OUTPUTS
-    --out ~/Desktop/omokai/reid-experiments/dut-report/ : report.md, *.png, pairs_*.jpg
+    --out ~/Desktop/omokai/drone/experiments/dut-report/ : report.md, *.png, pairs_*.jpg
     (outside git: it shows dataset images)
 
 WHAT TO CHECK IF IT BREAKS
@@ -176,9 +176,9 @@ def size_lines(boxes: pd.DataFrame) -> list[str]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Whole-dataset report for DUT Anti-UAV")
-    parser.add_argument("--src", type=Path, default=Path("~/Desktop/omokai/dut-dataset"))
+    parser.add_argument("--src", type=Path, default=Path("~/Desktop/omokai/drone/data/dut-dataset"))
     parser.add_argument("--out", type=Path,
-                        default=Path("~/Desktop/omokai/reid-experiments/dut-report"))
+                        default=Path("~/Desktop/omokai/drone/experiments/dut-report"))
     args = parser.parse_args()
     src, out = args.src.expanduser(), args.out.expanduser()
     out.mkdir(parents=True, exist_ok=True)

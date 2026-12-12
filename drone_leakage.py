@@ -7,7 +7,7 @@ CONTROL-GROUP IDEA
     because its twins were in train). Per size, because clean val is mostly big drones.
 
 USAGE
-    .venv/bin/python drone_leakage.py --dataset ~/Desktop/omokai/dut-yolo \
+    .venv/bin/python drone_leakage.py --dataset ~/Desktop/omokai/drone/data/dut-yolo \
         --baseline <01-baseline>/boxes/yolo26s.json --trained <09-eval-val>/yolo26s/boxes-dut/yolo26s.json
 """
 

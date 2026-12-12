@@ -12,7 +12,7 @@ prepare_dut (CPU only, no GPU)
 baseline (GPU L4)
     The "BEFORE" numbers: the untrained COCO models from drone_config.yaml predict once on DUT
     val + test; drone_eval.py scores val, val_clean, test, test_clean class-agnostically.
-    Scores -> ~/Desktop/omokai/reid-experiments/drone-results/ (outside git); raw boxes stay
+    Scores -> ~/Desktop/omokai/drone/experiments/drone-results/ (outside git); raw boxes stay
     on the Volume (/data/results/baseline/) for failure analysis later.
 
 USAGE
@@ -37,10 +37,10 @@ from drone_data import SPLITS
 APP_NAME = "drone-detector"
 VOLUME_ROOT = "/data"
 DATASET_ON_VOLUME = Path(VOLUME_ROOT) / "dut-yolo"
-LOCAL_DATASET = Path("~/Desktop/omokai/dut-yolo").expanduser()
+LOCAL_DATASET = Path("~/Desktop/omokai/drone/data/dut-yolo").expanduser()
 PREPARE_TIMEOUT_S = 30 * 60  # hard stop: a stuck download can never run up a bill
 CONFIG_PATH = Path(__file__).with_name("drone_config.yaml")
-RESULTS_DIR = Path("~/Desktop/omokai/reid-experiments/drone-results").expanduser()
+RESULTS_DIR = Path("~/Desktop/omokai/drone/experiments/drone-results").expanduser()
 BASELINE_GPU = "L4"  # 24 GB, cheapest modern NVIDIA on Modal; inference only
 BASELINE_TIMEOUT_S = 45 * 60  # hard stop for all 3 models together
 
