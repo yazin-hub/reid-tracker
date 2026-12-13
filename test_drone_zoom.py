@@ -1,0 +1,96 @@
+"""test_drone_zoom.py - tests for drone_zoom.py (fix 3: zoomed second look for tiny drones).
+
+Where to look (plan_windows):
+    LOCKED              -> nowhere extra (no cost while things work)
+    target LOST         -> one zoom window around the predicted spot, every frame
+    no target at all    -> a 2 x 2 scan of the whole picture, every `scan_every` frames
+Then boxes found in a window are moved back to picture coordinates (shift_back) and
+added to the normal detections unless they are the same drone twice (merge).
+
+Run:  .venv/bin/python -m pytest test_drone_zoom.py -q
+"""
+
+import pytest
+
+import drone_zoom as dz
+from drone_track import LostSettings, TargetMemory
+from proposer import Detection
+
+LOST = LostSettings(30.0, 10.0, 200.0, 60, 5, speed_decay_frames=10, grace_frames=3,
+                    reacquired_show_frames=30)
+ZOOM = dz.ZoomSettings(window=160, scan_rows=2, scan_cols=2, scan_overlap=0.1,
+                       scan_every=5, dup_iou=0.3)
+W, H = 640, 512
+
+
+def det(x1: float, y1: float, size: float = 10.0, conf: float = 0.5) -> Detection:
+    return Detection(x1, y1, x1 + size, y1 + size, conf, 0)
+
+
+# --- one zoom window --------------------------------------------------------------
+
+def test_zoom_window_is_centred_on_the_spot():
+    assert dz.zoom_window((300.0, 250.0), 160, W, H) == dz.Window(220, 170, 380, 330)
+
+
+def test_zoom_window_near_the_edge_slides_inside_the_picture():
+    assert dz.zoom_window((10.0, 500.0), 160, W, H) == dz.Window(0, 352, 160, 512)
+
+
+def test_zoom_window_never_bigger_than_the_picture():
+    assert dz.zoom_window((50.0, 50.0), 160, 100, 80) == dz.Window(0, 0, 100, 80)
+
+
+# --- scan tiles ---------------------------------------------------------------------
+
+def test_scan_tiles_cover_the_whole_picture_with_a_little_overlap():
+    tiles = dz.scan_tiles(W, H, rows=2, cols=2, overlap=0.1)
+    assert len(tiles) == 4
+    assert min(t.x1 for t in tiles) == 0 and max(t.x2 for t in tiles) == W
+    assert min(t.y1 for t in tiles) == 0 and max(t.y2 for t in tiles) == H
+    left, right = tiles[0], tiles[1]
+    assert left.x2 > right.x1  # overlap: a drone on the seam is whole in one tile
+
+
+# --- back to picture coordinates -------------------------------------------------------
+
+def test_box_found_in_a_window_moves_back_to_picture_coordinates():
+    found = dz.shift_back(det(5, 7), dz.Window(220, 170, 380, 330))
+    assert (found.x1, found.y1, found.x2, found.y2) == (225, 177, 235, 187)
+
+
+# --- merge ---------------------------------------------------------------------------------
+
+def test_merge_keeps_a_new_drone_found_only_by_zoom():
+    assert dz.merge([det(0, 0)], [det(300, 300)], dup_iou=0.3) == [det(0, 0), det(300, 300)]
+
+
+def test_merge_drops_the_same_drone_found_twice():
+    assert dz.merge([det(100, 100)], [det(101, 101)], dup_iou=0.3) == [det(100, 100)]
+
+
+def test_merge_drops_duplicates_between_overlapping_tiles():
+    assert dz.merge([], [det(100, 100), det(101, 100)], dup_iou=0.3) == [det(100, 100)]
+
+
+# --- where to look ---------------------------------------------------------------------------
+
+def test_no_extra_look_while_locked():
+    locked = TargetMemory(1, ((300.0, 250.0),), 0)
+    assert dz.plan_windows(locked, 7, W, H, LOST, ZOOM) == []
+
+
+def test_lost_target_gets_one_window_around_the_guess():
+    lost = TargetMemory(1, ((300.0, 250.0),), 2)   # standing still -> guess = last spot
+    assert dz.plan_windows(lost, 7, W, H, LOST, ZOOM) == [dz.Window(220, 170, 380, 330)]
+
+
+@pytest.mark.parametrize("frame, expected", [(10, 4), (11, 0)])
+def test_without_target_scan_only_every_few_frames(frame, expected):
+    assert len(dz.plan_windows(TargetMemory(), frame, W, H, LOST, ZOOM)) == expected
+
+
+def test_bad_settings_are_a_clear_error():
+    with pytest.raises(ValueError, match="scan_every"):
+        dz.ZoomSettings(window=160, scan_rows=2, scan_cols=2, scan_overlap=0.1,
+                        scan_every=0, dup_iou=0.3)
