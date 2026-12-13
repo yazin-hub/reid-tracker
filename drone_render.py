@@ -305,3 +305,28 @@ def _draw_hud(image: np.ndarray, text: str) -> None:
     """The dark top bar with the state line, readable on any sky."""
     cv2.rectangle(image, (0, 0), (image.shape[1], HUD_HEIGHT), DARK, -1)
     cv2.putText(image, text, (10, HUD_HEIGHT - 9), FONT, HUD_SCALE, TEXT_COLOR, 1, cv2.LINE_AA)
+
+
+MAGNIFIER_GAP = 10  # px between the magnifier and the frame edge / top bar
+
+
+def add_magnifier(frame: np.ndarray, window: drone_zoom.Window | None, side: int) -> np.ndarray:
+    """Demo switch: paste the zoom window, enlarged to `side` px, in the top-right corner, so
+    people SEE what the zoom looks at. A copy is returned; no window = unchanged copy."""
+    out = frame.copy()
+    if window is None:
+        return out
+    piece = frame[window.y1:window.y2, window.x1:window.x2]
+    if piece.size == 0:
+        return out
+    big = cv2.resize(piece, (side, side), interpolation=cv2.INTER_CUBIC)
+    top = HUD_HEIGHT + MAGNIFIER_GAP
+    left = out.shape[1] - side - MAGNIFIER_GAP
+    if left < 0 or top + side > out.shape[0]:
+        return out  # picture too small for the magnifier: skip rather than crash
+    out[top:top + side, left:left + side] = big
+    cv2.rectangle(out, (left - 1, top - 1), (left + side, top + side), ZONE_GREY, 1)
+    zoom = side / max(window.x2 - window.x1, 1)
+    cv2.putText(out, f"ZOOM x{zoom:.0f}", (left + 4, top + side - 6), cv2.FONT_HERSHEY_PLAIN,
+                1.0, ZONE_GREY, 1, cv2.LINE_AA)
+    return out
