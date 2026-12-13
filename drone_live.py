@@ -1,0 +1,170 @@
+"""drone_live.py - D6.5: run the whole drone system on a video file and save the result.
+
+WHAT IT DOES
+    For every frame: stage-2 YOLO finds drone boxes -> ByteTrack gives them IDs
+    (tracker.py, module 3) -> drone_track.step (confirm, lock, lost, re-acquire)
+    -> drone_render draws trail + boxes + state. Saves a video you can watch and
+    a CSV with one row per frame (for debugging and for D7 numbers).
+
+    .venv/bin/python drone_live.py <video> [--show-ids] [--max-frames N]
+
+INPUTS
+    drone_config.yaml -> the `track:` section (all numbers and colours).
+OUTPUTS (outside git, results never go on GitHub)
+    ~/Desktop/omokai/drone/experiments/drone-results/19-tracking-<date>/<video name>/
+        tracked.mp4   the drawn video (H.264 if this Mac's OpenCV can write it)
+        frames.csv    frame, state, target_id, tracks, confirmed, frames_lost
+
+WHAT TO CHECK IF IT BREAKS
+    - Nothing ever LOCKED: look at frames.csv "tracks" column. 0 = the detector
+      finds nothing (check det_conf / weights); >0 but never confirmed = ByteTrack
+      changes IDs every frame (tiny drones: IoU ~0), see bytetrack_iou.
+    - Very slow: imgsz 1280 runs ~17 FPS on the M2; the saved video plays at the
+      clip's own speed anyway.
+    - Video will not play: the writer fell back to mp4v; open it in VLC.
+"""
+
+import argparse
+import csv
+import time
+from datetime import date
+from pathlib import Path
+
+import cv2
+import numpy as np
+import yaml
+
+import drone_render
+import drone_track
+import proposer
+import tracker
+
+CONFIG_PATH = Path(__file__).parent / "drone_config.yaml"
+RESULTS = Path.home() / "Desktop/omokai/drone/experiments/drone-results"
+SAVE_MAX = 1280      # longest side of the saved video (disk space)
+DRONE_CLASS = 0      # the fine-tuned model has one class: drone
+CSV_FIELDS = ["frame", "state", "target_id", "tracks", "confirmed", "frames_lost"]
+
+
+def settings_from_config(
+    cfg: dict, show_ids: bool | None = None
+) -> tuple[drone_track.ConfirmSettings, drone_track.LostSettings, drone_render.Style]:
+    """Turn the `track:` config section into the three settings objects."""
+    confirm = drone_track.ConfirmSettings(
+        need=int(cfg["confirm_need"]), window=int(cfg["confirm_window"]),
+        click_margin=float(cfg["click_margin"]),
+    )
+    lost = drone_track.LostSettings(
+        base_radius=float(cfg["base_radius"]), min_growth=float(cfg["min_growth"]),
+        max_radius=float(cfg["max_radius"]), max_lost_frames=int(cfg["max_lost_frames"]),
+        speed_window=int(cfg["speed_window"]), grace_frames=int(cfg["grace_frames"]),
+        reacquired_show_frames=int(cfg["reacquired_show_frames"]),
+    )
+    style = drone_render.Style(
+        target_color=drone_render.hex_to_bgr(cfg["target_color"]),
+        other_color=drone_render.hex_to_bgr(cfg["other_color"]),
+        target_thickness=int(cfg["target_thickness"]),
+        other_thickness=int(cfg["other_thickness"]),
+        trail_length=int(cfg["trail_length"]),
+        show_ids=bool(cfg["show_ids"]) if show_ids is None else show_ids,
+    )
+    return confirm, lost, style
+
+
+def to_detections(xyxy: np.ndarray, conf: np.ndarray) -> list[proposer.Detection]:
+    """The detector's raw arrays -> Detection boxes for ByteTrack."""
+    return [
+        proposer.Detection(float(x1), float(y1), float(x2), float(y2), float(c), DRONE_CLASS)
+        for (x1, y1, x2, y2), c in zip(xyxy, conf, strict=True)
+    ]
+
+
+def detect(model: object, frame: np.ndarray, cfg: dict) -> list[proposer.Detection]:
+    """Run the YOLO detector on one frame (full resolution in, boxes in frame pixels)."""
+    results = model.predict(  # type: ignore[attr-defined]
+        frame, imgsz=int(cfg["imgsz"]), conf=float(cfg["det_conf"]), device="mps", verbose=False
+    )
+    boxes = results[0].boxes
+    if boxes is None:
+        return []
+    return to_detections(boxes.xyxy.cpu().numpy(), boxes.conf.cpu().numpy())
+
+
+def open_writer(path: Path, fps: float, size: tuple[int, int]) -> cv2.VideoWriter:
+    """H.264 ('avc1') plays in QuickTime; fall back to mp4v if this OpenCV lacks it."""
+    for code in ("avc1", "mp4v"):
+        writer = cv2.VideoWriter(str(path), cv2.VideoWriter.fourcc(*code), fps, size)
+        if writer.isOpened():
+            return writer
+    raise RuntimeError(f"cannot write video {path}")
+
+
+def run(video: Path, cfg: dict, show_ids: bool | None, max_frames: int | None) -> Path:
+    from ultralytics import YOLO  # heavy import: only when a video is really run
+
+    confirm, lost, style = settings_from_config(cfg, show_ids)
+    model = YOLO(str(Path(cfg["weights"]).expanduser()))
+    byte = tracker.ByteTrackTracker(
+        int(cfg["bytetrack_buffer"]), float(cfg["bytetrack_iou"]), float(cfg["det_conf"])
+    )
+    out_dir = RESULTS / f"19-tracking-{date.today()}" / video.stem
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    cap = cv2.VideoCapture(str(video))
+    if not cap.isOpened():
+        raise SystemExit(f"cannot open {video}")
+    fps_in = cap.get(cv2.CAP_PROP_FPS) or 30.0
+    tracking = drone_track.Tracking()
+    trail: tuple[drone_track.Point, ...] = ()
+    writer, rows, times = None, [], []
+    frame_idx = 0
+    try:
+        while max_frames is None or frame_idx < max_frames:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            start = time.perf_counter()
+            detections = detect(model, frame, cfg)
+            tracks = byte.update(detections, frame)
+            tracking = drone_track.step(tracking, tracks, None, confirm, lost)
+            times.append(time.perf_counter() - start)
+
+            trail = drone_render.update_trail(trail, tracking.memory, tracking.new_lock,
+                                              style.trail_length)
+            state = drone_track.track_state(tracking.memory, tracking.history, lost)
+            shapes = drone_render.plan_shapes(tracks, set(tracking.confirmed), tracking.memory,
+                                              lost, style)
+            drawn = drone_render.draw(frame, shapes, trail, state, style)
+            scale = min(1.0, SAVE_MAX / max(drawn.shape[:2]))
+            small = cv2.resize(drawn, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+            if writer is None:
+                writer = open_writer(out_dir / "tracked.mp4", fps_in,
+                                     (small.shape[1], small.shape[0]))
+            writer.write(small)
+            rows.append([frame_idx, state.value, tracking.memory.target_id, len(tracks),
+                         len(tracking.confirmed), tracking.memory.frames_lost])
+            frame_idx += 1
+    finally:
+        cap.release()
+        if writer is not None:
+            writer.release()
+
+    with open(out_dir / "frames.csv", "w", newline="") as f:
+        csv.writer(f).writerows([CSV_FIELDS, *rows])
+    fps = 1 / float(np.median(times)) if times else 0.0
+    print(f"{frame_idx} frames, {fps:.1f} FPS on this Mac -> {out_dir}")
+    return out_dir / "tracked.mp4"
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Run drone detection + tracking on a video.")
+    parser.add_argument("video", type=Path)
+    parser.add_argument("--show-ids", action="store_true", help="debug: show ByteTrack numbers")
+    parser.add_argument("--max-frames", type=int, default=None)
+    return parser.parse_args()
+
+
+if __name__ == "__main__":
+    args = parse_args()
+    track_cfg = yaml.safe_load(CONFIG_PATH.read_text())["track"]
+    run(args.video, track_cfg, args.show_ids or None, args.max_frames)

@@ -311,3 +311,47 @@ def test_reacquired_label_goes_back_to_locked_after_about_one_second():
 def test_given_up_target_goes_back_to_searching():
     memory = run_frames(moving_right(), [[]] * 61, set())  # lost longer than 60 frames
     assert state_of(memory) == State.SEARCHING
+
+
+# ---------------------------------------------------------------------------
+# D6.5: step() = ONE video frame through the whole logic:
+# confirm (3 of 5) -> follow (lost / re-acquire) -> lock or click.
+# ---------------------------------------------------------------------------
+
+CONFIRM = drone_track.ConfirmSettings(need=3, window=5, click_margin=20.0)
+
+
+def run_steps(
+    frames: list[list[tracker.Track]], clicks: dict[int, tuple[float, float]] | None = None
+) -> list[drone_track.Tracking]:
+    """Feed frames to step(); clicks = {frame index: (x, y)}. Returns the result of every frame."""
+    clicks = clicks or {}
+    tracking = drone_track.Tracking()
+    results = []
+    for i, tracks in enumerate(frames):
+        tracking = drone_track.step(tracking, tracks, clicks.get(i), CONFIRM, SETTINGS)
+        results.append(tracking)
+    return results
+
+
+def test_step_locks_a_drone_on_its_third_sighting():
+    results = run_steps([[drone_at(1, 10 * i, 100)] for i in range(4)])
+    targets = [r.memory.target_id for r in results]
+    assert targets == [None, None, 1, 1] and results[2].new_lock
+
+
+def test_step_click_on_another_drone_switches_and_restarts():
+    frames = [[drone_at(1, 50, 100), drone_at(2, 300, 100)] for _ in range(5)]
+    results = run_steps(frames, clicks={4: (300, 100)})
+    last = results[-1]
+    assert (last.memory.target_id, last.new_lock, len(last.memory.centers)) == (2, True, 1)
+
+
+def test_step_reacquire_with_new_id_is_not_a_new_lock():
+    # Drone 1 flies right 10 px/frame (x 0..40), hides 3 frames, then comes back
+    # as ID 7 on its path. It needs 3 sightings to be confirmed, then re-locks.
+    seen = [[drone_at(1, 10 * i, 100)] for i in range(5)]
+    hidden: list[list[tracker.Track]] = [[], [], []]
+    back = [[drone_at(7, 10 * i, 100)] for i in range(8, 11)]
+    last = run_steps(seen + hidden + back)[-1]
+    assert (last.memory.target_id, last.new_lock) == (7, False)

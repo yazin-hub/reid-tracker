@@ -17,7 +17,9 @@ WHAT IT DOES (built step by step, test-first)
          yet M of N), LOCKED (following; a 1-2 frame miss still counts, so the
          box does not flicker), LOST (missing grace_frames or more), REACQUIRED
          (back after a real loss; shown ~1 s, then LOCKED again).
-    Later steps (not written yet): trail, drawing.
+    D6.5 STEP: one video frame through everything, in order: confirm -> follow
+         (lost / re-acquire) -> auto-lock or click. Returns a new Tracking.
+    Drawing lives in drone_render.py; the video loop in drone_live.py.
 
 INPUTS
     update_history(history, seen_ids, window): the track IDs ByteTrack returned
@@ -53,7 +55,7 @@ WHAT TO CHECK IF IT BREAKS
 """
 
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from enum import Enum
 
 import tracker  # module 3: the Track box type
@@ -261,3 +263,51 @@ def _closest_in_circle(
         if distance <= best_distance:
             best, best_distance = t, distance
     return best
+
+
+@dataclass(frozen=True)
+class ConfirmSettings:
+    """The M-of-N confirm rule and the click margin (from config)."""
+
+    need: int            # M: sightings needed ...
+    window: int          # N: ... in this many recent frames
+    click_margin: float  # px around a drone box that still counts as a click on it
+
+
+@dataclass(frozen=True)
+class Tracking:
+    """Everything the logic remembers between frames. Frozen: step() makes a new one."""
+
+    history: History = field(default_factory=dict)
+    confirmed: frozenset[int] = frozenset()
+    memory: TargetMemory = TargetMemory()
+    new_lock: bool = False   # True on the frame a NEW target was locked (trail restarts)
+
+
+def step(
+    tracking: Tracking,
+    tracks: list[tracker.Track],
+    click: tuple[float, float] | None,
+    confirm: ConfirmSettings,
+    lost: LostSettings,
+) -> Tracking:
+    """One frame: confirm -> follow the target -> auto-lock or click."""
+    history = update_history(tracking.history, {t.track_id for t in tracks}, confirm.window)
+    confirmed = confirmed_ids(history, confirm.need)
+    memory = follow(tracking.memory, tracks, confirmed, lost)
+    if click is not None:
+        wanted = click_target(memory.target_id, tracks, confirmed, click, confirm.click_margin)
+    else:
+        wanted = choose_target(memory.target_id, tracks, confirmed)
+    new_lock = wanted != memory.target_id
+    if new_lock:
+        memory = _start_memory(wanted, tracks)
+    return Tracking(history, frozenset(confirmed), memory, new_lock)
+
+
+def _start_memory(target_id: int | None, tracks: list[tracker.Track]) -> TargetMemory:
+    """Fresh memory for a newly locked target: only its current center."""
+    seen = next((t for t in tracks if t.track_id == target_id), None)
+    if target_id is None or seen is None:
+        return TargetMemory()
+    return TargetMemory(target_id, (center_of(seen),))

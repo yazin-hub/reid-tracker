@@ -43,6 +43,9 @@ BOX_PAD = 4            # px: draw boxes a bit bigger so a 15 px drone stays visi
 TRAIL_DOT_RADIUS = 2   # px
 DASH_DEGREES = 15      # each dash of the LOST circle covers this much of the circle
 TEXT_COLOR = (255, 255, 255)
+OUTLINE_COLOR = (0, 0, 0)   # dark edge around every box: visible on bright sky too
+OUTLINE_EXTRA = 2           # px: the dark edge is this much thicker than the box line
+BAND_COLOR = (0, 0, 0)      # dark band behind the state text
 FONT = cv2.FONT_HERSHEY_SIMPLEX
 HEX_COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
 
@@ -147,13 +150,21 @@ def draw(
             _draw_box(out, shape)
         else:
             _draw_circle(out, shape)
-    cv2.putText(out, state.value, (10, 30), FONT, 0.8, TEXT_COLOR, 2)
+    _draw_state(out, state.value)
     return out
+
+
+def _draw_state(image: np.ndarray, text: str) -> None:
+    """State text on a dark band, readable on any sky."""
+    (width, height), _ = cv2.getTextSize(text, FONT, 0.8, 2)
+    cv2.rectangle(image, (0, 0), (width + 20, height + 20), BAND_COLOR, -1)
+    cv2.putText(image, text, (10, height + 10), FONT, 0.8, TEXT_COLOR, 2)
 
 
 def _draw_box(image: np.ndarray, box: Box) -> None:
     top_left = (int(box.x1) - BOX_PAD, int(box.y1) - BOX_PAD)
     bottom_right = (int(box.x2) + BOX_PAD, int(box.y2) + BOX_PAD)
+    cv2.rectangle(image, top_left, bottom_right, OUTLINE_COLOR, box.thickness + OUTLINE_EXTRA)
     cv2.rectangle(image, top_left, bottom_right, box.color, box.thickness)
     if box.label:
         _put_label(image, box.label, top_left, box.color)

@@ -63,3 +63,29 @@ step2:
   name: yolo26s-1280-step2
   thin_every: 1             # 1 = full data (user's choice); 2 = every 2nd frame per video
   max_hours: 10             # HARD stop = cost ceiling (~$1/h); estimate ~7.5 h
+
+# D6 tracking logic (drone_track.py + drone_render.py + drone_live.py). STARTING values,
+# chosen by reasoning (see NOTES-HISTORY 2026-12-13); D7 measures and tunes them.
+# Counted in FRAMES, not seconds: at a lower live FPS the same numbers last longer.
+track:
+  weights: ~/Desktop/omokai/drone/final/2-stage2/weights/small-1280-stage2-FINAL.pt
+  imgsz: 1280
+  det_conf: 0.25            # same cut as the detector scores (baseline.score_conf)
+  bytetrack_buffer: 30      # frames ByteTrack keeps a lost track before forgetting it
+  bytetrack_iou: 0.1        # loose overlap: tiny drones barely overlap frame to frame
+  confirm_need: 3           # a drone counts after 3 ...
+  confirm_window: 5         # ... of the last 5 frames
+  click_margin: 20          # px around a box that still counts as a click
+  base_radius: 30           # px: search circle right after the target vanishes
+  min_growth: 10            # px per lost frame, at least
+  max_radius: 200           # px cap
+  max_lost_frames: 60       # give up after ~2 s at 30 FPS
+  speed_window: 5           # centers used to average the speed
+  grace_frames: 3           # 1-2 missed frames still LOCKED (no flicker)
+  reacquired_show_frames: 30  # "RE-ACQUIRED" label ~1 s
+  target_color: "#FF0000"   # red  (colour picker style, RGB hex)
+  other_color: "#FFFF00"    # yellow
+  target_thickness: 3
+  other_thickness: 2
+  trail_length: 30
+  show_ids: false           # debug switch: show ByteTrack numbers
