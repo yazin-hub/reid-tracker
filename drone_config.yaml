@@ -103,3 +103,4 @@ track:
   zoom_scan_overlap: 0.1  # tiles overlap 10% so a drone on the seam is whole in one tile
   zoom_scan_every: 5      # frames between whole-picture scans when there is no target
   zoom_dup_iou: 0.3       # a zoom box overlapping a normal box this much = same drone
+  show_zoom: false        # debug switch: draw where the zoom looked (thin grey squares)

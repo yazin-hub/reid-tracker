@@ -226,6 +226,8 @@ def run(
             )
             shapes = drone_render.plan_shapes(tracks, set(tracking.confirmed), tracking.memory,
                                               lost, style, fps_in)
+            if cfg.get("show_zoom", False):
+                shapes = [*shapes, *drone_render.zoom_zones(windows)]
             hud = drone_render.hud_text(state, tracked_frames, fps_in,
                                         1 / float(np.median(times)))
             drawn = drone_render.draw(frame, shapes, trail, hud, style)
@@ -265,6 +267,8 @@ def parse_args() -> argparse.Namespace:
                         help="another model file instead of the config's (e.g. stage 1)")
     parser.add_argument("--name", default=None, help="results folder name (default: file name)")
     parser.add_argument("--no-zoom", action="store_true", help="fix 3 off (before/after check)")
+    parser.add_argument("--show-zoom", action="store_true",
+                        help="debug: draw where the zoom looked (thin grey squares)")
     return parser.parse_args()
 
 
@@ -276,6 +280,8 @@ if __name__ == "__main__":
         "crosshair": True if args.crosshair else None,
         "show_trail": False if args.no_trail else None,
     }
+    if args.show_zoom:
+        track_cfg = {**track_cfg, "show_zoom": True}
     if args.no_zoom:
         track_cfg = {**track_cfg, "zoom": False}
     run(args.video, track_cfg, switches, args.max_frames, args.weights, args.name)

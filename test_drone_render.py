@@ -220,3 +220,20 @@ def test_trail_switch_off_draws_no_trail():
     with_trail = drone_render.draw(frame, [], trail, "STATE: LOCKED", STYLE)
     without = drone_render.draw(frame, [], trail, "STATE: LOCKED", off)
     assert with_trail[150, 70].sum() > 0 and without[150, 70].sum() == 0
+
+
+# --- debug switch: show where the zoom looked (fix 3) -----------------------------------
+
+def test_zoom_windows_become_grey_zones():
+    from drone_zoom import Window
+    zones = drone_render.zoom_zones([Window(10, 20, 110, 120)])
+    assert zones == [drone_render.Zone(10, 20, 110, 120, "ZOOM")]
+
+
+def test_a_zone_is_drawn_as_a_thin_grey_full_rectangle():
+    import numpy as np
+    frame = np.zeros((200, 200, 3), dtype=np.uint8)
+    style = drone_render.Style((0, 0, 255), (0, 255, 255), 2, 2, 30, False, False, False)
+    out = drone_render.draw(frame, [drone_render.Zone(20, 60, 180, 180, "ZOOM")], (), "", style)
+    side = out[120, 20]           # middle of the left side: a full rectangle, not brackets
+    assert side[0] == side[1] == side[2] and side[0] > 100   # grey

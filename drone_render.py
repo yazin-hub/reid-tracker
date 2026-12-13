@@ -37,6 +37,7 @@ import cv2
 import numpy as np
 
 import drone_track
+import drone_zoom
 import tracker
 
 BGR = tuple[int, int, int]
@@ -47,6 +48,7 @@ BRACKET_SHARE = 0.3      # each bracket arm = 30% of the box side ...
 BRACKET_MIN = 6          # ... but at least this many px (tiny drones)
 DASH_DEGREES = 15        # each dash of the LOST circle covers this much of the circle
 TEXT_COLOR = (255, 255, 255)
+ZONE_GREY = (170, 170, 170)  # debug: where the zoom looked (fix 3)
 DARK = (0, 0, 0)         # outline around lines and background behind text
 OUTLINE_EXTRA = 2        # px: the dark outline is this much thicker than the line
 TRAIL_OPACITY = 0.7      # the trail is slightly see-through
@@ -94,7 +96,24 @@ class Circle:
     label: str | None
 
 
-Shape = Box | Circle
+@dataclass(frozen=True)
+class Zone:
+    """Debug only: a zoom window (fix 3), drawn as a thin grey FULL rectangle so it can never
+    be mistaken for a drone's corner brackets."""
+
+    x1: int
+    y1: int
+    x2: int
+    y2: int
+    label: str
+
+
+Shape = Box | Circle | Zone
+
+
+def zoom_zones(windows: list[drone_zoom.Window]) -> list[Zone]:
+    """The windows the zoom looked at this frame -> shapes for the --show-zoom switch."""
+    return [Zone(w.x1, w.y1, w.x2, w.y2, "ZOOM") for w in windows]
 
 
 def update_trail(
@@ -202,6 +221,8 @@ def draw(
     for shape in shapes:
         if isinstance(shape, Box):
             _draw_brackets(out, shape)
+        elif isinstance(shape, Zone):
+            _draw_zone(out, shape)
         else:
             _draw_circle(out, shape)
     _draw_hud(out, hud)
@@ -249,6 +270,12 @@ def _draw_brackets(image: np.ndarray, box: Box) -> None:
         _line(image, (cx, cy), (cx, cy + dy * arm), box.color, box.thickness)
     if box.label:
         _put_tag(image, box.label, (x2 + TAG_GAP, y1 + 10), box.color)
+
+
+def _draw_zone(image: np.ndarray, zone: Zone) -> None:
+    cv2.rectangle(image, (zone.x1, zone.y1), (zone.x2 - 1, zone.y2 - 1), ZONE_GREY, 1)
+    cv2.putText(image, zone.label, (zone.x1 + 3, zone.y1 + 12), cv2.FONT_HERSHEY_PLAIN, 0.8,
+                ZONE_GREY, 1, cv2.LINE_AA)
 
 
 def _draw_circle(image: np.ndarray, circle: Circle) -> None:
