@@ -68,7 +68,9 @@ def settings_from_config(
     lost = drone_track.LostSettings(
         base_radius=float(cfg["base_radius"]), min_growth=float(cfg["min_growth"]),
         max_radius=float(cfg["max_radius"]), max_lost_frames=int(cfg["max_lost_frames"]),
-        speed_window=int(cfg["speed_window"]), grace_frames=int(cfg["grace_frames"]),
+        speed_window=int(cfg["speed_window"]),
+        speed_decay_frames=float(cfg["speed_decay_frames"]),
+        grace_frames=int(cfg["grace_frames"]),
         reacquired_show_frames=int(cfg["reacquired_show_frames"]),
     )
     style = drone_render.Style(

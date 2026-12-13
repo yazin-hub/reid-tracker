@@ -14,7 +14,7 @@ import drone_live
 CONFIG = {
     "confirm_need": 3, "confirm_window": 5, "click_margin": 20,
     "base_radius": 30, "min_growth": 10, "max_radius": 200, "max_lost_frames": 60,
-    "speed_window": 5, "grace_frames": 3, "reacquired_show_frames": 30,
+    "speed_window": 5, "speed_decay_frames": 10, "grace_frames": 3, "reacquired_show_frames": 30,
     "target_color": "#FF0000", "other_color": "#FFFF00",
     "target_thickness": 3, "other_thickness": 2, "trail_length": 30, "show_ids": False,
     "crosshair": False, "show_trail": True,

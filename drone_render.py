@@ -129,7 +129,7 @@ def plan_shapes(
     if memory.target_id is not None and memory.frames_lost >= lost_settings.grace_frames:
         seconds = memory.frames_lost / video_fps
         shapes.append(Circle(
-            center=drone_track.predicted_center(memory),
+            center=drone_track.predicted_center(memory, lost_settings),
             radius=drone_track.search_radius(memory, lost_settings),
             color=style.target_color, dashed=True, label=f"TGT  LOST  {seconds:.1f}s",
         ))

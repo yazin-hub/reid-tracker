@@ -135,6 +135,7 @@ SETTINGS = drone_track.LostSettings(
     max_radius=200.0,     # px: the circle never gets bigger than this
     max_lost_frames=60,   # ~2 s at 30 FPS, then give up
     speed_window=5,       # frames used to average the speed
+    speed_decay_frames=10,  # the guess slows down: old speed trusted less over time
     grace_frames=3,       # missing 1-2 frames still counts as LOCKED (no flicker)
     reacquired_show_frames=30,  # "RE-ACQUIRED" stays on screen ~1 s
 )
@@ -163,16 +164,26 @@ def test_missing_target_counts_lost_frames():
     assert (new.target_id, new.frames_lost) == (1, 1)
 
 
-def test_guess_moves_along_the_average_speed():
-    # Last seen at x=40, moving 10 px/frame. Lost 3 frames -> guess x = 70.
-    assert drone_track.predicted_center(moving_right(frames_lost=3)) == (70.0, 100.0)
+def test_guess_moves_along_the_speed_but_slows_down():
+    # Last seen at x=40, moving 10 px/frame, lost 3 frames. Full speed would say x=70;
+    # the slowing guess moves 10 x 10 x (1 - e^-0.3) = 25.9 px -> x = 65.9.
+    x, y = drone_track.predicted_center(moving_right(frames_lost=3), SETTINGS)
+    assert (x, y) == (pytest.approx(65.92, abs=0.01), 100.0)
+
+
+def test_guess_stops_instead_of_running_away():
+    # Lost 60 frames: full speed would put it 600 px away; the slowing guess
+    # can never move more than speed x speed_decay_frames = 100 px.
+    x, _ = drone_track.predicted_center(moving_right(frames_lost=60), SETTINGS)
+    assert 135.0 < x <= 140.0
 
 
 def test_speed_is_averaged_over_several_frames():
     # Shaky box: steps 12, 6, 14, 8 px. Average = 10 px/frame, not the last step (8).
     centers = ((0.0, 100.0), (12.0, 100.0), (18.0, 100.0), (32.0, 100.0), (40.0, 100.0))
     memory = drone_track.TargetMemory(1, centers, frames_lost=1)
-    assert drone_track.predicted_center(memory) == (50.0, 100.0)
+    x, _ = drone_track.predicted_center(memory, SETTINGS)
+    assert x == pytest.approx(49.52, abs=0.01)  # 40 + 10 x 10 x (1 - e^-0.1)
 
 
 def test_search_circle_grows_with_time_lost():
@@ -222,12 +233,12 @@ def test_lost_too_long_drops_the_target():
 def test_just_reacquired_target_is_guessed_to_stand_still():
     # Only one center known (just found again): no speed yet -> guess = last spot.
     memory = drone_track.TargetMemory(7, ((50.0, 100.0),), frames_lost=4)
-    assert drone_track.predicted_center(memory) == (50.0, 100.0)
+    assert drone_track.predicted_center(memory, SETTINGS) == (50.0, 100.0)
 
 
 def test_guess_without_any_center_is_a_clear_error():
     with pytest.raises(ValueError, match="at least one seen center"):
-        drone_track.predicted_center(drone_track.TargetMemory(1, (), frames_lost=1))
+        drone_track.predicted_center(drone_track.TargetMemory(1, (), frames_lost=1), SETTINGS)
 
 
 def test_follow_with_no_target_changes_nothing():
