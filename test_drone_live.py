@@ -62,3 +62,13 @@ def test_raw_boxes_become_detections():
 
 def test_no_boxes_gives_no_detections():
     assert drone_live.to_detections(np.zeros((0, 4)), np.zeros(0)) == []
+
+
+def test_box_rows_list_every_box_with_confirmed_and_target_flags():
+    import tracker
+    tracks = [tracker.Track(10, 20, 30, 40, 1, 0.9), tracker.Track(50, 60, 70, 80, 2, 0.3)]
+    rows = drone_live.box_rows(7, tracks, confirmed={1}, target_id=1)
+    assert rows == [
+        [7, 1, 10.0, 20.0, 30.0, 40.0, 0.9, True, True],
+        [7, 2, 50.0, 60.0, 70.0, 80.0, 0.3, False, False],
+    ]
