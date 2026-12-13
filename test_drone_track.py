@@ -135,6 +135,8 @@ SETTINGS = drone_track.LostSettings(
     max_radius=200.0,     # px: the circle never gets bigger than this
     max_lost_frames=60,   # ~2 s at 30 FPS, then give up
     speed_window=5,       # frames used to average the speed
+    grace_frames=3,       # missing 1-2 frames still counts as LOCKED (no flicker)
+    reacquired_show_frames=30,  # "RE-ACQUIRED" stays on screen ~1 s
 )
 
 
@@ -231,3 +233,81 @@ def test_guess_without_any_center_is_a_clear_error():
 def test_follow_with_no_target_changes_nothing():
     empty = drone_track.TargetMemory()
     assert drone_track.follow(empty, [drone_at(7, 50, 100)], {7}, SETTINGS) == empty
+
+
+# ---------------------------------------------------------------------------
+# D6.4: the 5 STATES shown on screen.
+#   SEARCHING    no target, nothing seen
+#   CONFIRMING   no target, something seen but not yet 3 of 5
+#   LOCKED       following the target (a 1-2 frame miss still counts: no flicker)
+#   LOST         target missing for grace_frames (3) or more
+#   REACQUIRED   back after a REAL loss; label shown for ~1 s, then LOCKED
+# ---------------------------------------------------------------------------
+
+State = drone_track.State
+
+
+def run_frames(
+    memory: drone_track.TargetMemory, frames: list[list[tracker.Track]], confirmed: set[int]
+) -> drone_track.TargetMemory:
+    """Feed several frames to follow(), one list of tracks per frame."""
+    for tracks in frames:
+        memory = drone_track.follow(memory, tracks, confirmed, SETTINGS)
+    return memory
+
+
+def state_of(memory: drone_track.TargetMemory, history: dict | None = None) -> drone_track.State:
+    return drone_track.track_state(memory, history or {}, SETTINGS)
+
+
+def test_no_target_and_nothing_seen_is_searching():
+    assert state_of(drone_track.TargetMemory()) == State.SEARCHING
+
+
+def test_something_seen_but_not_confirmed_is_confirming():
+    history = {7: (True, False, True)}  # 2 ticks: not yet 3 of 5
+    assert state_of(drone_track.TargetMemory(), history) == State.CONFIRMING
+
+
+def test_target_seen_is_locked():
+    assert state_of(moving_right()) == State.LOCKED
+
+
+def test_one_missed_frame_still_shows_locked():
+    # The detector misses ~1 frame in 10: that must not flicker to LOST.
+    memory = run_frames(moving_right(), [[]], set())
+    assert state_of(memory) == State.LOCKED
+
+
+def test_missing_three_frames_is_lost():
+    memory = run_frames(moving_right(), [[], [], []], set())
+    assert state_of(memory) == State.LOST
+
+
+def test_back_after_a_real_loss_is_reacquired():
+    # Missing 3 frames, then seen again (same ID).
+    memory = run_frames(moving_right(), [[], [], [], [drone_at(1, 80, 100)]], {1})
+    assert state_of(memory) == State.REACQUIRED
+
+
+def test_back_with_a_new_id_inside_the_circle_is_reacquired():
+    # Missing 3 frames; on the 4th, ByteTrack shows ID 7 right at the guess (x=80).
+    memory = run_frames(moving_right(), [[], [], [], [drone_at(7, 80, 100)]], {7})
+    assert (memory.target_id, state_of(memory)) == (7, State.REACQUIRED)
+
+
+def test_back_after_a_one_frame_blink_is_just_locked():
+    memory = run_frames(moving_right(), [[], [drone_at(1, 60, 100)]], {1})
+    assert state_of(memory) == State.LOCKED
+
+
+def test_reacquired_label_goes_back_to_locked_after_about_one_second():
+    back = [[], [], [], [drone_at(1, 80, 100)]]
+    still_seen = [[drone_at(1, 80, 100)]] * 30  # 30 more frames (~1 s at 30 FPS)
+    memory = run_frames(moving_right(), back + still_seen, {1})
+    assert state_of(memory) == State.LOCKED
+
+
+def test_given_up_target_goes_back_to_searching():
+    memory = run_frames(moving_right(), [[]] * 61, set())  # lost longer than 60 frames
+    assert state_of(memory) == State.SEARCHING
