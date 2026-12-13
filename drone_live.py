@@ -16,6 +16,8 @@ OUTPUTS (outside git, results never go on GitHub)
         tracked.mp4   the drawn video (H.264 if this Mac's OpenCV can write it)
                       (tracked-crosshair.mp4 when --crosshair is on)
         frames.csv    frame, state, target_id, tracks, confirmed, frames_lost
+        boxes.csv     one row per box: frame, track_id, x1..y2, conf, confirmed, is_target
+    With --weights the files go in a sub-folder named after the weights file.
 
 WHAT TO CHECK IF IT BREAKS
     - Nothing ever LOCKED: look at frames.csv "tracks" column. 0 = the detector
@@ -46,6 +48,7 @@ RESULTS = Path.home() / "Desktop/omokai/drone/experiments/drone-results"
 SAVE_MAX = 1280      # longest side of the saved video (disk space)
 DRONE_CLASS = 0      # the fine-tuned model has one class: drone
 CSV_FIELDS = ["frame", "state", "target_id", "tracks", "confirmed", "frames_lost"]
+BOX_FIELDS = ["frame", "track_id", "x1", "y1", "x2", "y2", "conf", "confirmed", "is_target"]
 
 
 def settings_from_config(
@@ -88,6 +91,17 @@ def next_tracked_frames(previous: int, has_target: bool, new_lock: bool) -> int:
     return 1 if new_lock else previous + 1
 
 
+def box_rows(
+    frame_idx: int, tracks: list[tracker.Track], confirmed: set[int], target_id: int | None
+) -> list[list]:
+    """One CSV row per box, so false alarms can be counted with and without the confirm rule."""
+    return [
+        [frame_idx, t.track_id, t.x1, t.y1, t.x2, t.y2, t.conf,
+         t.track_id in confirmed, t.track_id == target_id]
+        for t in tracks
+    ]
+
+
 def to_detections(xyxy: np.ndarray, conf: np.ndarray) -> list[proposer.Detection]:
     """The detector's raw arrays -> Detection boxes for ByteTrack."""
     return [
@@ -116,16 +130,29 @@ def open_writer(path: Path, fps: float, size: tuple[int, int]) -> cv2.VideoWrite
     raise RuntimeError(f"cannot write video {path}")
 
 
-def run(video: Path, cfg: dict, switches: dict[str, bool | None], max_frames: int | None) -> Path:
-    """switches: show_ids / crosshair / show_trail (None = use the config)."""
+def run(
+    video: Path,
+    cfg: dict,
+    switches: dict[str, bool | None],
+    max_frames: int | None,
+    weights: Path | None = None,
+) -> Path:
+    """switches: show_ids / crosshair / show_trail (None = use the config).
+
+    weights: another model file (e.g. stage 1) instead of the config's; results go to a
+    sub-folder named after it, so runs never overwrite each other.
+    """
     from ultralytics import YOLO  # heavy import: only when a video is really run
 
     confirm, lost, style = settings_from_config(cfg, **switches)
-    model = YOLO(str(Path(cfg["weights"]).expanduser()))
+    model_path = weights or Path(cfg["weights"]).expanduser()
+    model = YOLO(str(model_path))
     byte = tracker.ByteTrackTracker(
         int(cfg["bytetrack_buffer"]), float(cfg["bytetrack_iou"]), float(cfg["det_conf"])
     )
     out_dir = RESULTS / f"19-tracking-{date.today()}" / video.stem
+    if weights is not None:
+        out_dir = out_dir / weights.stem
     out_dir.mkdir(parents=True, exist_ok=True)
 
     cap = cv2.VideoCapture(str(video))
@@ -135,7 +162,7 @@ def run(video: Path, cfg: dict, switches: dict[str, bool | None], max_frames: in
     video_name = "tracked-crosshair.mp4" if style.crosshair else "tracked.mp4"
     tracking = drone_track.Tracking()
     trail: tuple[drone_track.Point, ...] = ()
-    writer, rows, times = None, [], []
+    writer, rows, boxes, times = None, [], [], []
     frame_idx, tracked_frames = 0, 0
     try:
         while max_frames is None or frame_idx < max_frames:
@@ -165,6 +192,8 @@ def run(video: Path, cfg: dict, switches: dict[str, bool | None], max_frames: in
                 writer = open_writer(out_dir / video_name, fps_in,
                                      (small.shape[1], small.shape[0]))
             writer.write(small)
+            boxes += box_rows(frame_idx, tracks, set(tracking.confirmed),
+                              tracking.memory.target_id)
             rows.append([frame_idx, state.value, tracking.memory.target_id, len(tracks),
                          len(tracking.confirmed), tracking.memory.frames_lost])
             frame_idx += 1
@@ -175,6 +204,8 @@ def run(video: Path, cfg: dict, switches: dict[str, bool | None], max_frames: in
 
     with open(out_dir / "frames.csv", "w", newline="") as f:
         csv.writer(f).writerows([CSV_FIELDS, *rows])
+    with open(out_dir / "boxes.csv", "w", newline="") as f:
+        csv.writer(f).writerows([BOX_FIELDS, *boxes])
     fps = 1 / float(np.median(times)) if times else 0.0
     print(f"{frame_idx} frames, {fps:.1f} FPS on this Mac -> {out_dir}")
     return out_dir / video_name
@@ -187,6 +218,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--crosshair", action="store_true", help="lines across the screen")
     parser.add_argument("--no-trail", action="store_true", help="hide the flight-path line")
     parser.add_argument("--max-frames", type=int, default=None)
+    parser.add_argument("--weights", type=Path, default=None,
+                        help="another model file instead of the config's (e.g. stage 1)")
     return parser.parse_args()
 
 
@@ -198,4 +231,4 @@ if __name__ == "__main__":
         "crosshair": True if args.crosshair else None,
         "show_trail": False if args.no_trail else None,
     }
-    run(args.video, track_cfg, switches, args.max_frames)
+    run(args.video, track_cfg, switches, args.max_frames, args.weights)
