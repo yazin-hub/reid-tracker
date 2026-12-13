@@ -17,7 +17,7 @@ CONFIG = {
     "speed_window": 5, "grace_frames": 3, "reacquired_show_frames": 30,
     "target_color": "#FF0000", "other_color": "#FFFF00",
     "target_thickness": 3, "other_thickness": 2, "trail_length": 30, "show_ids": False,
-    "crosshair": False,
+    "crosshair": False, "show_trail": True,
 }
 
 
@@ -39,6 +39,11 @@ def test_debug_flag_overrides_the_config():
 def test_crosshair_flag_overrides_the_config():
     _, _, style = drone_live.settings_from_config(CONFIG, crosshair=True)
     assert style.crosshair is True
+
+
+def test_no_trail_flag_overrides_the_config():
+    _, _, style = drone_live.settings_from_config(CONFIG, show_trail=False)
+    assert style.show_trail is False
 
 
 def test_tracked_time_counts_up_and_restarts_on_a_new_lock():

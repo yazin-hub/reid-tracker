@@ -6,7 +6,8 @@ WHAT IT DOES
     -> drone_render draws trail + boxes + state. Saves a video you can watch and
     a CSV with one row per frame (for debugging and for D7 numbers).
 
-    .venv/bin/python drone_live.py <video> [--show-ids] [--crosshair] [--max-frames N]
+    .venv/bin/python drone_live.py <video> [--show-ids] [--crosshair] [--no-trail]
+                                           [--max-frames N]
 
 INPUTS
     drone_config.yaml -> the `track:` section (all numbers and colours).
@@ -48,11 +49,14 @@ CSV_FIELDS = ["frame", "state", "target_id", "tracks", "confirmed", "frames_lost
 
 
 def settings_from_config(
-    cfg: dict, show_ids: bool | None = None, crosshair: bool | None = None
+    cfg: dict,
+    show_ids: bool | None = None,
+    crosshair: bool | None = None,
+    show_trail: bool | None = None,
 ) -> tuple[drone_track.ConfirmSettings, drone_track.LostSettings, drone_render.Style]:
     """Turn the `track:` config section into the three settings objects.
 
-    show_ids / crosshair: None = use the config, True/False = command-line switch wins.
+    show_ids / crosshair / show_trail: None = use the config, True/False = switch wins.
     """
     confirm = drone_track.ConfirmSettings(
         need=int(cfg["confirm_need"]), window=int(cfg["confirm_window"]),
@@ -72,6 +76,7 @@ def settings_from_config(
         trail_length=int(cfg["trail_length"]),
         show_ids=bool(cfg["show_ids"]) if show_ids is None else show_ids,
         crosshair=bool(cfg["crosshair"]) if crosshair is None else crosshair,
+        show_trail=bool(cfg["show_trail"]) if show_trail is None else show_trail,
     )
     return confirm, lost, style
 
@@ -111,12 +116,11 @@ def open_writer(path: Path, fps: float, size: tuple[int, int]) -> cv2.VideoWrite
     raise RuntimeError(f"cannot write video {path}")
 
 
-def run(
-    video: Path, cfg: dict, show_ids: bool | None, crosshair: bool | None, max_frames: int | None
-) -> Path:
+def run(video: Path, cfg: dict, switches: dict[str, bool | None], max_frames: int | None) -> Path:
+    """switches: show_ids / crosshair / show_trail (None = use the config)."""
     from ultralytics import YOLO  # heavy import: only when a video is really run
 
-    confirm, lost, style = settings_from_config(cfg, show_ids, crosshair)
+    confirm, lost, style = settings_from_config(cfg, **switches)
     model = YOLO(str(Path(cfg["weights"]).expanduser()))
     byte = tracker.ByteTrackTracker(
         int(cfg["bytetrack_buffer"]), float(cfg["bytetrack_iou"]), float(cfg["det_conf"])
@@ -181,6 +185,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("video", type=Path)
     parser.add_argument("--show-ids", action="store_true", help="debug: show ByteTrack numbers")
     parser.add_argument("--crosshair", action="store_true", help="lines across the screen")
+    parser.add_argument("--no-trail", action="store_true", help="hide the flight-path line")
     parser.add_argument("--max-frames", type=int, default=None)
     return parser.parse_args()
 
@@ -188,4 +193,9 @@ def parse_args() -> argparse.Namespace:
 if __name__ == "__main__":
     args = parse_args()
     track_cfg = yaml.safe_load(CONFIG_PATH.read_text())["track"]
-    run(args.video, track_cfg, args.show_ids or None, args.crosshair or None, args.max_frames)
+    switches = {
+        "show_ids": True if args.show_ids else None,
+        "crosshair": True if args.crosshair else None,
+        "show_trail": False if args.no_trail else None,
+    }
+    run(args.video, track_cfg, switches, args.max_frames)

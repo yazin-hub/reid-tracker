@@ -90,3 +90,4 @@ track:
   trail_length: 30
   show_ids: false           # debug switch: show ByteTrack numbers
   crosshair: false          # switch: thin lines across the screen through the target
+  show_trail: true          # switch: the fading flight-path line
