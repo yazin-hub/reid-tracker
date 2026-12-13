@@ -78,6 +78,9 @@ class LostSettings:
     speed_decay_frames: float  # the guess slows down: it never moves more than speed x this
     grace_frames: int       # missing fewer frames than this still counts as LOCKED
     reacquired_show_frames: int  # how long "RE-ACQUIRED" stays on screen
+    size_ratio: float = 0.0  # fix 4: take back only between size/ratio and size*ratio (0 = off)
+    single_max_lost: int = 0  # fix 5: until this many lost frames, ONE fitting drone anywhere
+    #                           on screen is taken back (camera jump); 0 = off
 
 
 class State(Enum):
@@ -98,6 +101,8 @@ class TargetMemory:
     centers: tuple[Point, ...] = ()       # recent box centers, oldest first
     frames_lost: int = 0                  # 0 = seen in the last frame
     frames_since_return: int | None = None  # None = no real loss since the lock
+    size: float | None = None             # fix 4: box side (sqrt of area) when last seen
+    rivals: frozenset[int] = frozenset()  # IDs seen TOGETHER with the target = other objects
 
 
 def update_history(history: History, seen_ids: set[int], window: int) -> History:
@@ -213,22 +218,51 @@ def follow(
     seen = next((t for t in tracks if t.track_id == memory.target_id), None)
     if seen is not None:
         recent = (*memory.centers, center_of(seen))[-settings.speed_window:]
+        together = {t.track_id for t in tracks if t.track_id in confirmed} - {seen.track_id}
         return replace(
             memory, centers=recent, frames_lost=0,
             frames_since_return=_since_return(memory, settings),
+            size=size_of(seen), rivals=memory.rivals | together,
         )
 
     lost = replace(memory, frames_lost=memory.frames_lost + 1, frames_since_return=None)
     if lost.frames_lost > settings.max_lost_frames:
         return TargetMemory()  # give up honestly: no target
-    found = _closest_in_circle(lost, tracks, confirmed, settings)
+    fitting = [t for t in tracks if _could_be_target(t, lost, confirmed, settings)]
+    found = _closest_in_circle(lost, fitting, settings) or _only_one(lost, fitting, settings)
     if found is None:
         return lost
     # Found again (maybe with a new ID). Start the speed fresh: the old centers
     # are from before the gap, so they would give a wrong per-frame speed.
     return TargetMemory(
-        found.track_id, (center_of(found),), 0, _since_return(lost, settings)
+        found.track_id, (center_of(found),), 0, _since_return(lost, settings),
+        size=size_of(found), rivals=lost.rivals,
     )
+
+
+def size_of(track: tracker.Track) -> float:
+    """Box side in pixels (square root of the area), so wide and tall boxes compare fairly."""
+    return math.sqrt(max(track.x2 - track.x1, 0.0) * max(track.y2 - track.y1, 0.0))
+
+
+def _could_be_target(track: tracker.Track, memory: TargetMemory, confirmed: set[int],
+                     settings: LostSettings) -> bool:
+    """Confirmed, not a rival (seen together with our drone = a different object), and
+    (fix 4) of similar size."""
+    if track.track_id not in confirmed or track.track_id in memory.rivals:
+        return False
+    if settings.size_ratio <= 0 or memory.size is None or memory.size <= 0:
+        return True
+    ratio = size_of(track) / memory.size
+    return 1 / settings.size_ratio <= ratio <= settings.size_ratio
+
+
+def _only_one(memory: TargetMemory, fitting: list[tracker.Track],
+              settings: LostSettings) -> tracker.Track | None:
+    """Fix 5: right after the loss, exactly ONE fitting drone anywhere = ours (camera jump)."""
+    if memory.frames_lost > settings.single_max_lost or len(fitting) != 1:
+        return None
+    return fitting[0]
 
 
 def _since_return(before: TargetMemory, settings: LostSettings) -> int | None:
@@ -258,17 +292,14 @@ def track_state(memory: TargetMemory, history: History, settings: LostSettings) 
 def _closest_in_circle(
     memory: TargetMemory,
     tracks: list[tracker.Track],
-    confirmed: set[int],
     settings: LostSettings,
 ) -> tracker.Track | None:
-    """The confirmed drone closest to the guess, if it is inside the search circle."""
+    """The (already filtered) drone closest to the guess, if it is inside the search circle."""
     guess = predicted_center(memory, settings)
     radius = search_radius(memory, settings)
     best: tracker.Track | None = None
     best_distance = radius
     for t in tracks:
-        if t.track_id not in confirmed:
-            continue  # unconfirmed boxes (one-frame false alarms) never re-lock
         distance = math.dist(center_of(t), guess)
         if distance <= best_distance:
             best, best_distance = t, distance
@@ -320,4 +351,4 @@ def _start_memory(target_id: int | None, tracks: list[tracker.Track]) -> TargetM
     seen = next((t for t in tracks if t.track_id == target_id), None)
     if target_id is None or seen is None:
         return TargetMemory()
-    return TargetMemory(target_id, (center_of(seen),))
+    return TargetMemory(target_id, (center_of(seen),), size=size_of(seen))

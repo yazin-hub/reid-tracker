@@ -74,6 +74,8 @@ def settings_from_config(
         speed_decay_frames=float(cfg["speed_decay_frames"]),
         grace_frames=int(cfg["grace_frames"]),
         reacquired_show_frames=int(cfg["reacquired_show_frames"]),
+        size_ratio=float(cfg.get("size_ratio", 0.0)),
+        single_max_lost=int(cfg.get("single_max_lost", 0)),
     )
     style = drone_render.Style(
         target_color=drone_render.hex_to_bgr(cfg["target_color"]),

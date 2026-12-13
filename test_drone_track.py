@@ -8,6 +8,8 @@ never reach 3, so they never raise an alarm.
 Run:  .venv/bin/python -m pytest test_drone_track.py -q
 """
 
+from dataclasses import replace
+
 import pytest
 
 import drone_track
@@ -366,3 +368,75 @@ def test_step_reacquire_with_new_id_is_not_a_new_lock():
     back = [[drone_at(7, 10 * i, 100)] for i in range(8, 11)]
     last = run_steps(seen + hidden + back)[-1]
     assert (last.memory.target_id, last.new_lock) == (7, False)
+
+
+# --- fix 4 (size check) + fix 5 (single-drone rule, with the "rival" guard) -------------
+
+FIX45 = replace(SETTINGS, size_ratio=2.0, single_max_lost=10)
+
+
+def box_at(track_id: int, cx: float, cy: float, size: float) -> tracker.Track:
+    half = size / 2
+    return tracker.Track(cx - half, cy - half, cx + half, cy + half, track_id, 0.9)
+
+
+def lost_target(frames_lost: int = 2, size: float = 15.0,
+                rivals: frozenset[int] = frozenset()) -> drone_track.TargetMemory:
+    """Target 1 standing still at (100, 100), size 15 px, missing for `frames_lost` frames."""
+    return drone_track.TargetMemory(1, ((100.0, 100.0),), frames_lost, size=size, rivals=rivals)
+
+
+def test_memory_remembers_the_target_size_while_seen():
+    seen = drone_track.follow(lost_target(0), [box_at(1, 100, 100, 20)], {1}, FIX45)
+    assert seen.size == pytest.approx(20.0)
+
+
+def test_other_drones_seen_together_with_the_target_become_rivals():
+    tracks = [box_at(1, 100, 100, 15), box_at(7, 400, 100, 15)]
+    assert drone_track.follow(lost_target(0), tracks, {1, 7}, FIX45).rivals == {7}
+
+
+def test_fix4_much_bigger_thing_inside_the_circle_is_not_taken_back():
+    big = box_at(5, 110, 100, 60)   # 4x the size: a bird or a sign, not our drone
+    assert drone_track.follow(lost_target(), [big], {5}, FIX45).target_id == 1
+
+
+def test_fix4_similar_size_inside_the_circle_is_taken_back():
+    assert drone_track.follow(lost_target(), [box_at(5, 110, 100, 20)], {5}, FIX45).target_id == 5
+
+
+def test_fix5_one_similar_drone_far_away_soon_after_the_loss_is_taken_back():
+    jumped = box_at(5, 100, 400, 15)   # camera jump: 300 px away, outside the circle
+    assert drone_track.follow(lost_target(), [jumped], {5}, FIX45).target_id == 5
+
+
+def test_fix5_two_drones_far_away_is_too_unsure_so_wait():
+    tracks = [box_at(5, 100, 400, 15), box_at(6, 500, 100, 15)]
+    assert drone_track.follow(lost_target(), tracks, {5, 6}, FIX45).target_id == 1
+
+
+def test_fix5_never_takes_a_rival_the_bird_case():
+    bird = box_at(7, 100, 400, 15)   # seen TOGETHER with our drone earlier = different object
+    memory = lost_target(rivals=frozenset({7}))
+    assert drone_track.follow(memory, [bird], {7}, FIX45).target_id == 1
+
+
+def test_rival_inside_the_circle_is_not_taken_either():
+    memory = lost_target(rivals=frozenset({7}))
+    assert drone_track.follow(memory, [box_at(7, 105, 100, 15)], {7}, FIX45).target_id == 1
+
+
+def test_fix5_only_right_after_the_loss():
+    late = lost_target(frames_lost=15)   # > single_max_lost: no longer a camera jump
+    assert drone_track.follow(late, [box_at(5, 100, 400, 15)], {5}, FIX45).target_id == 1
+
+
+def test_fix5_off_by_default_keeps_the_old_behaviour():
+    assert drone_track.follow(lost_target(), [box_at(5, 100, 400, 15)], {5},
+                              SETTINGS).target_id == 1
+
+
+def test_rivals_are_kept_after_a_reacquire():
+    memory = lost_target(rivals=frozenset({7}))
+    back = drone_track.follow(memory, [box_at(5, 110, 100, 15)], {5}, FIX45)
+    assert (back.target_id, back.rivals) == (5, {7})
