@@ -31,6 +31,7 @@ WHAT TO CHECK IF IT BREAKS
 import argparse
 import csv
 import time
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 
@@ -40,6 +41,7 @@ import yaml
 
 import drone_render
 import drone_track
+import drone_zoom
 import proposer
 import tracker
 
@@ -123,6 +125,36 @@ def detect(model: object, frame: np.ndarray, cfg: dict) -> list[proposer.Detecti
     return to_detections(boxes.xyxy.cpu().numpy(), boxes.conf.cpu().numpy())
 
 
+def zoom_from_config(cfg: dict) -> drone_zoom.ZoomSettings | None:
+    """Fix 3 settings from the `track:` config, or None when zoom is switched off."""
+    if not cfg.get("zoom", False):
+        return None
+    return drone_zoom.ZoomSettings(
+        window=int(cfg["zoom_window"]), scan_rows=int(cfg["zoom_scan_rows"]),
+        scan_cols=int(cfg["zoom_scan_cols"]), scan_overlap=float(cfg["zoom_scan_overlap"]),
+        scan_every=int(cfg["zoom_scan_every"]), dup_iou=float(cfg["zoom_dup_iou"]),
+    )
+
+
+def detect_with_zoom(
+    look: Callable[[np.ndarray], list[proposer.Detection]],
+    frame: np.ndarray,
+    windows: list[drone_zoom.Window],
+    dup_iou: float,
+) -> list[proposer.Detection]:
+    """Full-picture detections + extra ones found in zoomed windows (fix 3).
+
+    look: the detector for one image (crops get upscaled to imgsz by YOLO itself = the zoom).
+    """
+    full = look(frame)
+    extra = [
+        drone_zoom.shift_back(d, w)
+        for w in windows
+        for d in look(frame[w.y1:w.y2, w.x1:w.x2])
+    ]
+    return drone_zoom.merge(full, extra, dup_iou)
+
+
 def open_writer(path: Path, fps: float, size: tuple[int, int]) -> cv2.VideoWriter:
     """H.264 ('avc1') plays in QuickTime; fall back to mp4v if this OpenCV lacks it."""
     for code in ("avc1", "mp4v"):
@@ -150,6 +182,7 @@ def run(
     from ultralytics import YOLO  # heavy import: only when a video is really run
 
     confirm, lost, style = settings_from_config(cfg, **switches)
+    zoom = zoom_from_config(cfg)
     model_path = weights or Path(cfg["weights"]).expanduser()
     model = YOLO(str(model_path))
     byte = tracker.ByteTrackTracker(
@@ -177,7 +210,10 @@ def run(
             if not ok:
                 break
             start = time.perf_counter()
-            detections = detect(model, frame, cfg)
+            windows = [] if zoom is None else drone_zoom.plan_windows(
+                tracking.memory, frame_idx, frame.shape[1], frame.shape[0], lost, zoom)
+            detections = detect_with_zoom(lambda image: detect(model, image, cfg), frame,
+                                          windows, zoom.dup_iou if zoom else 0.0)
             tracks = byte.update(detections, frame)
             tracking = drone_track.step(tracking, tracks, None, confirm, lost)
             times.append(time.perf_counter() - start)
@@ -228,6 +264,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--weights", type=Path, default=None,
                         help="another model file instead of the config's (e.g. stage 1)")
     parser.add_argument("--name", default=None, help="results folder name (default: file name)")
+    parser.add_argument("--no-zoom", action="store_true", help="fix 3 off (before/after check)")
     return parser.parse_args()
 
 
@@ -239,4 +276,6 @@ if __name__ == "__main__":
         "crosshair": True if args.crosshair else None,
         "show_trail": False if args.no_trail else None,
     }
+    if args.no_zoom:
+        track_cfg = {**track_cfg, "zoom": False}
     run(args.video, track_cfg, switches, args.max_frames, args.weights, args.name)

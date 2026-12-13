@@ -94,3 +94,12 @@ track:
   show_ids: false           # debug switch: show ByteTrack numbers
   crosshair: false          # switch: thin lines across the screen through the target
   show_trail: true          # switch: the fading flight-path line
+  # fix 3: zoomed second look for tiny drones (drone_zoom.py). Costs time ONLY while the
+  # target is LOST (1 window) or when there is no target (2x2 scan every 5th frame).
+  zoom: true
+  zoom_window: 256        # px around the guess; YOLO upscales it to imgsz = ~5x zoom
+  zoom_scan_rows: 2
+  zoom_scan_cols: 2
+  zoom_scan_overlap: 0.1  # tiles overlap 10% so a drone on the seam is whole in one tile
+  zoom_scan_every: 5      # frames between whole-picture scans when there is no target
+  zoom_dup_iou: 0.3       # a zoom box overlapping a normal box this much = same drone

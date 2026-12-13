@@ -18,6 +18,10 @@ TINY DRONES (halmstad): Anti-UAV has no drone under ~39 px, so the smallest dron
 USAGE
     .venv/bin/modal run modal_track_clips.py            (prints the call id, waits ~5-10 min)
     .venv/bin/modal run modal_track_clips.py::halmstad  (tiny drones, ~2-5 min)
+    .venv/bin/modal run modal_track_clips.py::dut_tracking  (download + LOOK only, ~5 min)
+
+DUT TRACKING SET: 20 labelled videos, never used for training (we trained on the DUT DETECTION
+    images) -> a fresh, fair check for the tracking fixes.
     .venv/bin/modal volume get dut /track-clips ~/Desktop/omokai/drone/data/
 
 WHAT TO CHECK IF IT BREAKS
@@ -152,6 +156,41 @@ def halmstad() -> None:
                              and r["class"] == "DRONE" and r["distance"] == "DISTANT"})
     call = tiny_clips_remote.spawn(candidates)
     print(f"call id: {call.object_id}  ({len(candidates)} candidates)")
+    print(call.get())
+
+
+DUT_TRACK_DRIVE = {"img": "1dlSPDggg6TRFMcC1jlYIJxxzUQS1mIh9",
+                   "gt": "16PE3tBhT0lUGZLA8-zIRYvNUvxfhFZJq"}
+gdown_image = modal.Image.debian_slim(python_version="3.11").pip_install("gdown==5.2.0")
+
+
+@app.function(image=gdown_image, volumes={VOLUME_ROOT: volume}, cpu=2, timeout=TIMEOUT_S)
+def dut_tracking_remote() -> dict:
+    """Download the DUT tracking zips to the Volume (once) and list what is inside."""
+    import zipfile
+    from collections import Counter
+
+    import gdown  # type: ignore[import-untyped]
+
+    report = {}
+    for part, drive_id in DUT_TRACK_DRIVE.items():
+        target = Path(VOLUME_ROOT) / "raw" / f"dut-tracking-{part}.zip"
+        if not target.exists():
+            if gdown.download(id=drive_id, output=str(target), quiet=True) is None:
+                raise RuntimeError(f"Google Drive refused {part} (quota?). Try later.")
+            volume.commit()
+        with zipfile.ZipFile(target) as zf:
+            names = zf.namelist()
+        folders = Counter(n.split("/")[1] if n.count("/") > 1 else n.split("/")[0] for n in names)
+        report[part] = {"mb": round(target.stat().st_size / 1e6), "files": len(names),
+                        "first": names[:15], "per_folder": dict(list(folders.items())[:25])}
+    return report
+
+
+@app.local_entrypoint()
+def dut_tracking() -> None:
+    call = dut_tracking_remote.spawn()
+    print(f"call id: {call.object_id}")
     print(call.get())
 
 

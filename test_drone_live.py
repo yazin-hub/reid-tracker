@@ -72,3 +72,36 @@ def test_box_rows_list_every_box_with_confirmed_and_target_flags():
         [7, 1, 10.0, 20.0, 30.0, 40.0, 0.9, True, True],
         [7, 2, 50.0, 60.0, 70.0, 80.0, 0.3, False, False],
     ]
+
+
+# --- fix 3: zoomed second look ------------------------------------------------------
+
+ZOOM_CFG = {"zoom": True, "zoom_window": 256, "zoom_scan_rows": 2, "zoom_scan_cols": 2,
+            "zoom_scan_overlap": 0.1, "zoom_scan_every": 5, "zoom_dup_iou": 0.3}
+
+
+def test_zoom_settings_come_from_the_config():
+    z = drone_live.zoom_from_config(ZOOM_CFG)
+    assert (z.window, z.scan_every, z.dup_iou) == (256, 5, 0.3)
+
+
+def test_zoom_switched_off_gives_none():
+    assert drone_live.zoom_from_config({**ZOOM_CFG, "zoom": False}) is None
+
+
+def test_detect_with_zoom_adds_boxes_only_the_zoom_found():
+    import numpy as np
+
+    from drone_zoom import Window
+    from proposer import Detection
+
+    frame = np.zeros((512, 640, 3), dtype=np.uint8)
+    seen_sizes = []
+
+    def look(image):  # fake detector: full picture finds nothing, the window finds one box
+        seen_sizes.append(image.shape[:2])
+        return [] if image.shape[:2] == (512, 640) else [Detection(5, 7, 15, 17, 0.4, 0)]
+
+    found = drone_live.detect_with_zoom(look, frame, [Window(100, 50, 356, 306)], dup_iou=0.3)
+    assert seen_sizes == [(512, 640), (256, 256)]
+    assert [(d.x1, d.y1) for d in found] == [(105, 57)]
