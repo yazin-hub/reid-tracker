@@ -91,7 +91,14 @@ class ByteTrackTracker:
     ID_COL = 4
     CONF_COL = 5
 
-    def __init__(self, track_buffer: int, iou_threshold: float, min_conf: float) -> None:
+    def __init__(
+        self,
+        track_buffer: int,
+        iou_threshold: float,
+        min_conf: float,
+        asso_func: str = "iou",
+        centroid_max_distance: float = 0.05,
+    ) -> None:
         # max_lost_frames = how many frames a lost track is kept before being forgotten.
         # match_thresh = ByteTrack's matching limit. It is a COST, which is roughly
         # 1 - IoU, so "need at least this much overlap" becomes 1 - iou_threshold.
@@ -101,10 +108,15 @@ class ByteTrackTracker:
         # threshold, so every box the proposer lets through counts as high confidence.
         # Note: BoxMOT's own `iou_threshold` option is NOT used by ByteTrack (we
         # tested: changing it changes nothing), so we do not pass it.
+        # asso_func: "iou" (default, faces) matches boxes by overlap. "centroid"
+        # (drones) matches by centre distance, up to centroid_max_distance x the image
+        # diagonal: tiny drones often do not overlap their own last box (D6.5 fix 2).
         settings = ByteTrackConfig(
             max_lost_frames=track_buffer,
             match_thresh=1.0 - iou_threshold,
             track_thresh=min_conf,
+            asso_func=asso_func,
+            centroid_max_distance=centroid_max_distance,
         )
         self._tracker = ByteTrack(settings)
 

@@ -161,3 +161,32 @@ def test_draw_tracks_changes_the_picture():
     picture = np.zeros((300, 400, 3), dtype=np.uint8)
     tracker.draw_tracks(picture, [make_track(0, x=50.0)])
     assert picture.any()  # something was drawn
+
+
+# --- Drone option (D6.5 fix 2): match by centre DISTANCE instead of overlap -----
+# A 10 px drone whose box wobbles (night lights, jittery detector) often does not
+# overlap its own last box, so IoU matching drops the track. Centroid keeps it.
+# (A smooth, steady path is fine with IoU too: the Kalman prediction moves the box.)
+
+def wobbling_tiny_drone() -> list[list[proposer.Detection]]:
+    """10 px box, jumps 12 px right every other frame and 12 px down every third."""
+    frames = []
+    for i in range(20):
+        x = 100 + (12 if i % 2 else 0)
+        y = 200 + (12 if i % 3 == 0 else 0)
+        frames.append([proposer.Detection(x, y, x + 10, y + 10, 0.9, 0)])
+    return frames
+
+
+def frames_with_a_track(t: tracker.ByteTrackTracker) -> int:
+    return sum(1 for frame_ids in feed(t, wobbling_tiny_drone()) if frame_ids)
+
+
+def test_iou_matching_keeps_losing_a_wobbling_tiny_drone():
+    t = tracker.ByteTrackTracker(TRACK_BUFFER, TRACK_IOU, FACE_CONF)
+    assert frames_with_a_track(t) < 10  # measured: 4 of 20 (the night-clip problem)
+
+
+def test_centroid_matching_keeps_a_wobbling_tiny_drone_tracked():
+    t = tracker.ByteTrackTracker(TRACK_BUFFER, TRACK_IOU, FACE_CONF, asso_func="centroid")
+    assert frames_with_a_track(t) == 20
