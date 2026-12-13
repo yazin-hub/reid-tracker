@@ -17,6 +17,7 @@ CONFIG = {
     "speed_window": 5, "grace_frames": 3, "reacquired_show_frames": 30,
     "target_color": "#FF0000", "other_color": "#FFFF00",
     "target_thickness": 3, "other_thickness": 2, "trail_length": 30, "show_ids": False,
+    "crosshair": False,
 }
 
 
@@ -33,6 +34,17 @@ def test_config_numbers_reach_the_settings():
 def test_debug_flag_overrides_the_config():
     _, _, style = drone_live.settings_from_config(CONFIG, show_ids=True)
     assert style.show_ids is True
+
+
+def test_crosshair_flag_overrides_the_config():
+    _, _, style = drone_live.settings_from_config(CONFIG, crosshair=True)
+    assert style.crosshair is True
+
+
+def test_tracked_time_counts_up_and_restarts_on_a_new_lock():
+    assert drone_live.next_tracked_frames(10, has_target=True, new_lock=False) == 11
+    assert drone_live.next_tracked_frames(10, has_target=True, new_lock=True) == 1
+    assert drone_live.next_tracked_frames(10, has_target=False, new_lock=False) == 0
 
 
 def test_raw_boxes_become_detections():
