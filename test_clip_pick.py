@@ -123,3 +123,20 @@ def test_halmstad_boxes_become_exist_and_gt_rect():
 def test_smallest_clips_are_picked_first():
     areas = {"V_DRONE_001": 400.0, "V_DRONE_002": 36.0, "V_DRONE_003": 90.0}
     assert clip_pick.smallest(areas, 2) == ["V_DRONE_002", "V_DRONE_003"]
+
+
+# --- DUT tracking labels ("x y w h" per line, one line per frame) -------------------------
+
+def test_dut_label_lines_become_exist_and_gt_rect():
+    text = "929 559 243 142\n932 556 243 147\n"
+    assert clip_pick.label_from_dut(text) == {
+        "exist": [1, 1], "gt_rect": [[929.0, 559.0, 243.0, 142.0], [932.0, 556.0, 243.0, 147.0]]}
+
+
+def test_dut_all_zero_line_means_no_drone():
+    assert clip_pick.label_from_dut("0 0 0 0\n")["exist"] == [0]
+
+
+def test_dut_broken_line_is_a_clear_error():
+    with pytest.raises(ValueError, match="line 2"):
+        clip_pick.label_from_dut("1 2 3 4\n1 2 3\n")
