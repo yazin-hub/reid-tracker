@@ -8,6 +8,8 @@ never reach 3, so they never raise an alarm.
 Run:  .venv/bin/python -m pytest test_drone_track.py -q
 """
 
+import pytest
+
 import drone_track
 import tracker
 
@@ -117,3 +119,115 @@ def test_click_on_an_unconfirmed_box_is_ignored():
     tracks = [drone(1, 50), drone(2, 300)]
     result = drone_track.click_target(1, tracks, {1}, (307, 107), CLICK_MARGIN)
     assert result == 1
+
+
+# ---------------------------------------------------------------------------
+# D6.3: LOST + RE-ACQUIRE (motion only, no appearance).
+# When the target vanishes we guess where it moved (average speed of the last
+# frames) and search a circle around that guess. The circle grows with the
+# drone's speed and time lost, up to a cap. A CONFIRMED drone inside the circle
+# becomes the target again (even with a new ID). Too long lost -> give up.
+# ---------------------------------------------------------------------------
+
+SETTINGS = drone_track.LostSettings(
+    base_radius=30.0,     # px: circle size right after the drone vanishes
+    min_growth=10.0,      # px per lost frame, at least (slow or still drones)
+    max_radius=200.0,     # px: the circle never gets bigger than this
+    max_lost_frames=60,   # ~2 s at 30 FPS, then give up
+    speed_window=5,       # frames used to average the speed
+)
+
+
+def drone_at(track_id: int, cx: float, cy: float) -> tracker.Track:
+    """A fake 15 px drone box CENTERED on (cx, cy)."""
+    half = 7.5
+    return tracker.Track(cx - half, cy - half, cx + half, cy + half, track_id, 0.9)
+
+
+def moving_right(target_id: int = 1, frames_lost: int = 0) -> drone_track.TargetMemory:
+    """Target seen at x = 0, 10, 20, 30, 40 (10 px per frame to the right), y = 100."""
+    centers = tuple((float(x), 100.0) for x in range(0, 50, 10))
+    return drone_track.TargetMemory(target_id, centers, frames_lost)
+
+
+def test_target_seen_is_not_lost():
+    memory = moving_right(frames_lost=3)
+    new = drone_track.follow(memory, [drone_at(1, 50, 100)], {1}, SETTINGS)
+    assert (new.target_id, new.frames_lost, new.centers[-1]) == (1, 0, (50.0, 100.0))
+
+
+def test_missing_target_counts_lost_frames():
+    new = drone_track.follow(moving_right(), [], set(), SETTINGS)
+    assert (new.target_id, new.frames_lost) == (1, 1)
+
+
+def test_guess_moves_along_the_average_speed():
+    # Last seen at x=40, moving 10 px/frame. Lost 3 frames -> guess x = 70.
+    assert drone_track.predicted_center(moving_right(frames_lost=3)) == (70.0, 100.0)
+
+
+def test_speed_is_averaged_over_several_frames():
+    # Shaky box: steps 12, 6, 14, 8 px. Average = 10 px/frame, not the last step (8).
+    centers = ((0.0, 100.0), (12.0, 100.0), (18.0, 100.0), (32.0, 100.0), (40.0, 100.0))
+    memory = drone_track.TargetMemory(1, centers, frames_lost=1)
+    assert drone_track.predicted_center(memory) == (50.0, 100.0)
+
+
+def test_search_circle_grows_with_time_lost():
+    early = drone_track.search_radius(moving_right(frames_lost=1), SETTINGS)
+    later = drone_track.search_radius(moving_right(frames_lost=5), SETTINGS)
+    assert later > early
+
+
+def test_search_circle_stops_at_the_maximum():
+    assert drone_track.search_radius(moving_right(frames_lost=59), SETTINGS) == 200.0
+
+
+def test_fast_drone_gets_a_bigger_circle():
+    fast = drone_track.TargetMemory(1, ((0.0, 100.0), (40.0, 100.0)), frames_lost=2)
+    slow = drone_track.TargetMemory(1, ((0.0, 100.0), (2.0, 100.0)), frames_lost=2)
+    assert drone_track.search_radius(fast, SETTINGS) > drone_track.search_radius(slow, SETTINGS)
+
+
+def test_confirmed_drone_inside_the_circle_is_reacquired_with_its_new_id():
+    # Missing now = lost 1 frame -> guess x=50. ByteTrack now calls it ID 7, at x=55 (inside the circle).
+    new = drone_track.follow(moving_right(), [drone_at(7, 55, 100)], {7}, SETTINGS)
+    assert (new.target_id, new.frames_lost) == (7, 0)
+
+
+def test_confirmed_drone_outside_the_circle_is_ignored():
+    new = drone_track.follow(moving_right(), [drone_at(7, 600, 400)], {7}, SETTINGS)
+    assert (new.target_id, new.frames_lost) == (1, 1)
+
+
+def test_unconfirmed_box_inside_the_circle_is_ignored():
+    new = drone_track.follow(moving_right(), [drone_at(7, 50, 100)], set(), SETTINGS)
+    assert (new.target_id, new.frames_lost) == (1, 1)
+
+
+def test_two_drones_inside_the_circle_takes_the_closest_to_the_guess():
+    # Guess after 1 lost frame = x 50. Drone 7 is 15 px away, drone 8 only 3 px.
+    tracks = [drone_at(7, 65, 100), drone_at(8, 53, 100)]
+    new = drone_track.follow(moving_right(), tracks, {7, 8}, SETTINGS)
+    assert new.target_id == 8
+
+
+def test_lost_too_long_drops_the_target():
+    new = drone_track.follow(moving_right(frames_lost=60), [], set(), SETTINGS)
+    assert new.target_id is None
+
+
+def test_just_reacquired_target_is_guessed_to_stand_still():
+    # Only one center known (just found again): no speed yet -> guess = last spot.
+    memory = drone_track.TargetMemory(7, ((50.0, 100.0),), frames_lost=4)
+    assert drone_track.predicted_center(memory) == (50.0, 100.0)
+
+
+def test_guess_without_any_center_is_a_clear_error():
+    with pytest.raises(ValueError, match="at least one seen center"):
+        drone_track.predicted_center(drone_track.TargetMemory(1, (), frames_lost=1))
+
+
+def test_follow_with_no_target_changes_nothing():
+    empty = drone_track.TargetMemory()
+    assert drone_track.follow(empty, [drone_at(7, 50, 100)], {7}, SETTINGS) == empty

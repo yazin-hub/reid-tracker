@@ -7,19 +7,29 @@ WHAT IT DOES (built step by step, test-first)
     D6.2 TARGET LOCK: lock automatically on a confirmed drone (the most confident
          if several appear at once), then STAY on it: a more confident drone does
          not steal the lock. Only a click on another confirmed drone switches.
-    Later steps (not written yet): lost + re-acquire, states, trail.
+    D6.3 LOST + RE-ACQUIRE (motion only, no appearance): when the target is
+         missing, guess where it moved (average speed over the last frames) and
+         search a circle around the guess. The circle grows with time lost and
+         the drone's speed, up to a cap. The CONFIRMED drone closest to the guess
+         inside the circle becomes the target again (ByteTrack may have given it
+         a new ID). Lost longer than max_lost_frames -> give up (no target).
+    Later steps (not written yet): states, trail, drawing.
 
 INPUTS
     update_history(history, seen_ids, window): the track IDs ByteTrack returned
     in THIS frame, plus the history so far.
     choose_target / click_target: the current target ID (None = no target),
     this frame's tracks (tracker.Track boxes) and the confirmed IDs.
+    follow(memory, tracks, confirmed, settings): the TargetMemory from the last
+    frame (target ID, its recent centers, frames lost) + this frame's tracks.
 
 OUTPUTS
     update_history -> a NEW history dict {track_id: (seen?, seen?, ...)}, the
     newest frame last, at most `window` entries per ID. The old dict is unchanged.
     confirmed_ids -> the set of IDs seen in at least `need` of those frames.
     choose_target / click_target -> the target ID to follow now, or None.
+    follow -> a NEW TargetMemory (seen: center added; missing: frames_lost + 1;
+    found again: new ID; lost too long: empty memory = no target).
 
 WHAT TO CHECK IF IT BREAKS
     - A real drone is never confirmed: the detector misses it too often (fewer
@@ -30,14 +40,41 @@ WHAT TO CHECK IF IT BREAKS
       so the lock was lost somewhere upstream. Print the target ID per frame.
     - Click does nothing: the drone is not confirmed yet (not drawn), or the
       click is farther than click_margin from its box. Print the click and boxes.
+    - Lost target never comes back: print predicted_center and search_radius
+      each lost frame next to the new boxes. Guess going the wrong way = camera
+      moved (pan) or shaky speed; circle too small = raise min_growth/max_radius.
+    - Lock jumps to ANOTHER drone that flew near the guess: known limit of
+      motion-only re-acquire. Smaller max_radius makes it rarer.
 """
 
-from dataclasses import replace
+import math
+from dataclasses import dataclass, replace
 
 import tracker  # module 3: the Track box type
 from select_target import pick_track  # module 4: which box contains a click
 
 History = dict[int, tuple[bool, ...]]
+Point = tuple[float, float]
+
+
+@dataclass(frozen=True)
+class LostSettings:
+    """How hard to search for a lost target. All in pixels / frames (from config later)."""
+
+    base_radius: float      # circle size right after the drone vanishes
+    min_growth: float       # circle growth per lost frame, at least this much
+    max_radius: float       # the circle never gets bigger than this
+    max_lost_frames: int    # give up after this many frames missing
+    speed_window: int       # how many recent centers are used to average the speed
+
+
+@dataclass(frozen=True)
+class TargetMemory:
+    """What we remember about the target. Frozen: every update makes a new one."""
+
+    target_id: int | None = None          # None = no target
+    centers: tuple[Point, ...] = ()       # recent box centers, oldest first
+    frames_lost: int = 0                  # 0 = seen in the last frame
 
 
 def update_history(history: History, seen_ids: set[int], window: int) -> History:
@@ -97,3 +134,82 @@ def _grow(track: tracker.Track, margin: float) -> tracker.Track:
         x1=track.x1 - margin, y1=track.y1 - margin,
         x2=track.x2 + margin, y2=track.y2 + margin,
     )
+
+
+def center_of(track: tracker.Track) -> Point:
+    """The middle point of a box."""
+    return ((track.x1 + track.x2) / 2, (track.y1 + track.y2) / 2)
+
+
+def average_velocity(centers: tuple[Point, ...]) -> Point:
+    """Average movement per frame: (last - first) / number of steps.
+
+    Averaging over several frames calms the shake of a tiny box. With fewer
+    than 2 centers we cannot know the speed, so we assume it stands still.
+    """
+    if len(centers) < 2:
+        return (0.0, 0.0)
+    steps = len(centers) - 1
+    (first_x, first_y), (last_x, last_y) = centers[0], centers[-1]
+    return ((last_x - first_x) / steps, (last_y - first_y) / steps)
+
+
+def predicted_center(memory: TargetMemory) -> Point:
+    """Where the target should be now: last center + speed x frames lost."""
+    if not memory.centers:
+        raise ValueError("predicted_center needs at least one seen center")
+    last_x, last_y = memory.centers[-1]
+    speed_x, speed_y = average_velocity(memory.centers)
+    return (last_x + speed_x * memory.frames_lost, last_y + speed_y * memory.frames_lost)
+
+
+def search_radius(memory: TargetMemory, settings: LostSettings) -> float:
+    """Circle size: grows by the drone's speed (at least min_growth) per lost frame, capped."""
+    speed = math.hypot(*average_velocity(memory.centers))
+    growth = max(settings.min_growth, speed)
+    return min(settings.max_radius, settings.base_radius + growth * memory.frames_lost)
+
+
+def follow(
+    memory: TargetMemory,
+    tracks: list[tracker.Track],
+    confirmed: set[int],
+    settings: LostSettings,
+) -> TargetMemory:
+    """One frame of following the target: seen, still lost, found again, or given up."""
+    if memory.target_id is None:
+        return memory  # nothing to follow; choose_target picks a new one
+    seen = next((t for t in tracks if t.track_id == memory.target_id), None)
+    if seen is not None:
+        recent = (*memory.centers, center_of(seen))[-settings.speed_window:]
+        return replace(memory, centers=recent, frames_lost=0)
+
+    lost = replace(memory, frames_lost=memory.frames_lost + 1)
+    if lost.frames_lost > settings.max_lost_frames:
+        return TargetMemory()  # give up honestly: no target
+    found = _closest_in_circle(lost, tracks, confirmed, settings)
+    if found is None:
+        return lost
+    # Found again (maybe with a new ID). Start the speed fresh: the old centers
+    # are from before the gap, so they would give a wrong per-frame speed.
+    return TargetMemory(found.track_id, (center_of(found),), 0)
+
+
+def _closest_in_circle(
+    memory: TargetMemory,
+    tracks: list[tracker.Track],
+    confirmed: set[int],
+    settings: LostSettings,
+) -> tracker.Track | None:
+    """The confirmed drone closest to the guess, if it is inside the search circle."""
+    guess = predicted_center(memory)
+    radius = search_radius(memory, settings)
+    best: tracker.Track | None = None
+    best_distance = radius
+    for t in tracks:
+        if t.track_id not in confirmed:
+            continue  # unconfirmed boxes (one-frame false alarms) never re-lock
+        distance = math.dist(center_of(t), guess)
+        if distance <= best_distance:
+            best, best_distance = t, distance
+    return best
