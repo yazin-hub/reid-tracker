@@ -105,3 +105,15 @@ def test_detect_with_zoom_adds_boxes_only_the_zoom_found():
     found = drone_live.detect_with_zoom(look, frame, [Window(100, 50, 356, 306)], dup_iou=0.3)
     assert seen_sizes == [(512, 640), (256, 256)]
     assert [(d.x1, d.y1) for d in found] == [(105, 57)]
+
+
+def test_fix45_settings_come_from_the_config():
+    _, lost, _ = drone_live.settings_from_config({**CONFIG, "size_ratio": 2.0,
+                                                  "single_max_lost": 10})
+    assert (lost.size_ratio, lost.single_max_lost) == (2.0, 10)
+
+
+def test_fix45_missing_in_the_config_means_off():
+    cfg = {k: v for k, v in CONFIG.items() if k not in ("size_ratio", "single_max_lost")}
+    _, lost, _ = drone_live.settings_from_config(cfg)
+    assert (lost.size_ratio, lost.single_max_lost) == (0.0, 0)
