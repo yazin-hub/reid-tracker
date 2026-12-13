@@ -6,13 +6,14 @@ WHAT IT DOES
     -> drone_render draws trail + boxes + state. Saves a video you can watch and
     a CSV with one row per frame (for debugging and for D7 numbers).
 
-    .venv/bin/python drone_live.py <video> [--show-ids] [--max-frames N]
+    .venv/bin/python drone_live.py <video> [--show-ids] [--crosshair] [--max-frames N]
 
 INPUTS
     drone_config.yaml -> the `track:` section (all numbers and colours).
 OUTPUTS (outside git, results never go on GitHub)
     ~/Desktop/omokai/drone/experiments/drone-results/19-tracking-<date>/<video name>/
         tracked.mp4   the drawn video (H.264 if this Mac's OpenCV can write it)
+                      (tracked-crosshair.mp4 when --crosshair is on)
         frames.csv    frame, state, target_id, tracks, confirmed, frames_lost
 
 WHAT TO CHECK IF IT BREAKS
@@ -47,9 +48,12 @@ CSV_FIELDS = ["frame", "state", "target_id", "tracks", "confirmed", "frames_lost
 
 
 def settings_from_config(
-    cfg: dict, show_ids: bool | None = None
+    cfg: dict, show_ids: bool | None = None, crosshair: bool | None = None
 ) -> tuple[drone_track.ConfirmSettings, drone_track.LostSettings, drone_render.Style]:
-    """Turn the `track:` config section into the three settings objects."""
+    """Turn the `track:` config section into the three settings objects.
+
+    show_ids / crosshair: None = use the config, True/False = command-line switch wins.
+    """
     confirm = drone_track.ConfirmSettings(
         need=int(cfg["confirm_need"]), window=int(cfg["confirm_window"]),
         click_margin=float(cfg["click_margin"]),
@@ -67,8 +71,16 @@ def settings_from_config(
         other_thickness=int(cfg["other_thickness"]),
         trail_length=int(cfg["trail_length"]),
         show_ids=bool(cfg["show_ids"]) if show_ids is None else show_ids,
+        crosshair=bool(cfg["crosshair"]) if crosshair is None else crosshair,
     )
     return confirm, lost, style
+
+
+def next_tracked_frames(previous: int, has_target: bool, new_lock: bool) -> int:
+    """How long the current target has been tracked (frames), for the top bar."""
+    if not has_target:
+        return 0
+    return 1 if new_lock else previous + 1
 
 
 def to_detections(xyxy: np.ndarray, conf: np.ndarray) -> list[proposer.Detection]:
@@ -99,10 +111,12 @@ def open_writer(path: Path, fps: float, size: tuple[int, int]) -> cv2.VideoWrite
     raise RuntimeError(f"cannot write video {path}")
 
 
-def run(video: Path, cfg: dict, show_ids: bool | None, max_frames: int | None) -> Path:
+def run(
+    video: Path, cfg: dict, show_ids: bool | None, crosshair: bool | None, max_frames: int | None
+) -> Path:
     from ultralytics import YOLO  # heavy import: only when a video is really run
 
-    confirm, lost, style = settings_from_config(cfg, show_ids)
+    confirm, lost, style = settings_from_config(cfg, show_ids, crosshair)
     model = YOLO(str(Path(cfg["weights"]).expanduser()))
     byte = tracker.ByteTrackTracker(
         int(cfg["bytetrack_buffer"]), float(cfg["bytetrack_iou"]), float(cfg["det_conf"])
@@ -114,10 +128,11 @@ def run(video: Path, cfg: dict, show_ids: bool | None, max_frames: int | None) -
     if not cap.isOpened():
         raise SystemExit(f"cannot open {video}")
     fps_in = cap.get(cv2.CAP_PROP_FPS) or 30.0
+    video_name = "tracked-crosshair.mp4" if style.crosshair else "tracked.mp4"
     tracking = drone_track.Tracking()
     trail: tuple[drone_track.Point, ...] = ()
     writer, rows, times = None, [], []
-    frame_idx = 0
+    frame_idx, tracked_frames = 0, 0
     try:
         while max_frames is None or frame_idx < max_frames:
             ok, frame = cap.read()
@@ -132,13 +147,18 @@ def run(video: Path, cfg: dict, show_ids: bool | None, max_frames: int | None) -
             trail = drone_render.update_trail(trail, tracking.memory, tracking.new_lock,
                                               style.trail_length)
             state = drone_track.track_state(tracking.memory, tracking.history, lost)
+            tracked_frames = next_tracked_frames(
+                tracked_frames, tracking.memory.target_id is not None, tracking.new_lock
+            )
             shapes = drone_render.plan_shapes(tracks, set(tracking.confirmed), tracking.memory,
-                                              lost, style)
-            drawn = drone_render.draw(frame, shapes, trail, state, style)
+                                              lost, style, fps_in)
+            hud = drone_render.hud_text(state, tracked_frames, fps_in,
+                                        1 / float(np.median(times)))
+            drawn = drone_render.draw(frame, shapes, trail, hud, style)
             scale = min(1.0, SAVE_MAX / max(drawn.shape[:2]))
             small = cv2.resize(drawn, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
             if writer is None:
-                writer = open_writer(out_dir / "tracked.mp4", fps_in,
+                writer = open_writer(out_dir / video_name, fps_in,
                                      (small.shape[1], small.shape[0]))
             writer.write(small)
             rows.append([frame_idx, state.value, tracking.memory.target_id, len(tracks),
@@ -153,13 +173,14 @@ def run(video: Path, cfg: dict, show_ids: bool | None, max_frames: int | None) -
         csv.writer(f).writerows([CSV_FIELDS, *rows])
     fps = 1 / float(np.median(times)) if times else 0.0
     print(f"{frame_idx} frames, {fps:.1f} FPS on this Mac -> {out_dir}")
-    return out_dir / "tracked.mp4"
+    return out_dir / video_name
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run drone detection + tracking on a video.")
     parser.add_argument("video", type=Path)
     parser.add_argument("--show-ids", action="store_true", help="debug: show ByteTrack numbers")
+    parser.add_argument("--crosshair", action="store_true", help="lines across the screen")
     parser.add_argument("--max-frames", type=int, default=None)
     return parser.parse_args()
 
@@ -167,4 +188,4 @@ def parse_args() -> argparse.Namespace:
 if __name__ == "__main__":
     args = parse_args()
     track_cfg = yaml.safe_load(CONFIG_PATH.read_text())["track"]
-    run(args.video, track_cfg, args.show_ids or None, args.max_frames)
+    run(args.video, track_cfg, args.show_ids or None, args.crosshair or None, args.max_frames)

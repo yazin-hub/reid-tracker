@@ -85,7 +85,8 @@ track:
   reacquired_show_frames: 30  # "RE-ACQUIRED" label ~1 s
   target_color: "#FF0000"   # red  (colour picker style, RGB hex)
   other_color: "#FFFF00"    # yellow
-  target_thickness: 3
+  target_thickness: 2
   other_thickness: 2
   trail_length: 30
   show_ids: false           # debug switch: show ByteTrack numbers
+  crosshair: false          # switch: thin lines across the screen through the target

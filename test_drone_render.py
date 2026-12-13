@@ -24,7 +24,9 @@ STYLE = drone_render.Style(
     other_thickness=1,
     trail_length=30,     # ~1 s of flight path at 30 FPS
     show_ids=False,      # debug switch: off = no track numbers on screen
+    crosshair=False,     # switch: thin lines across the screen through the target
 )
+VIDEO_FPS = 30.0
 
 LOST_SETTINGS = drone_track.LostSettings(
     base_radius=30.0, min_growth=10.0, max_radius=200.0, max_lost_frames=60,
@@ -85,13 +87,20 @@ def plan(
     memory: drone_track.TargetMemory,
     style: drone_render.Style = STYLE,
 ) -> list[drone_render.Shape]:
-    return drone_render.plan_shapes(tracks, confirmed, memory, LOST_SETTINGS, style)
+    return drone_render.plan_shapes(tracks, confirmed, memory, LOST_SETTINGS, style, VIDEO_FPS)
 
 
-def test_target_gets_a_red_thick_box_labelled_target():
+def test_target_gets_red_brackets_with_a_data_tag():
+    # Tag = what it is, its state, the detector's confidence.
     shapes = plan([drone_at(1, 50, 100)], {1}, seen_at(50))
     box = shapes[0]
-    assert (box.color, box.thickness, box.label) == (RED, 3, "TARGET")
+    assert (box.color, box.thickness, box.label) == (RED, 3, "TGT  LOCK  0.90")
+
+
+def test_reacquired_target_tag_says_re_acq():
+    memory = drone_track.TargetMemory(1, ((40.0, 100.0), (50.0, 100.0)), 0, frames_since_return=0)
+    box = plan([drone_at(1, 50, 100)], {1}, memory)[0]
+    assert box.label == "TGT  RE-ACQ  0.90"
 
 
 def test_other_confirmed_drone_gets_a_yellow_thin_box_without_label():
@@ -110,7 +119,7 @@ def test_lost_target_gets_a_red_dashed_search_circle_at_the_guess():
     memory = drone_track.TargetMemory(1, ((40.0, 100.0), (50.0, 100.0)), frames_lost=3)
     circle = plan([], set(), memory)[0]
     assert (circle.center, circle.radius, circle.color, circle.dashed, circle.label) == (
-        (80.0, 100.0), 60.0, RED, True, "LOST",
+        (80.0, 100.0), 60.0, RED, True, "TGT  LOST  0.1s",  # 3 frames at 30 FPS
     )
 
 
@@ -122,13 +131,34 @@ def test_short_miss_draws_nothing_extra():
 
 def test_debug_switch_off_shows_no_numbers():
     shapes = plan([drone_at(1, 50, 100), drone_at(2, 300, 100)], {1, 2}, seen_at(50))
-    assert [s.label for s in shapes] == ["TARGET", None]
+    assert [s.label for s in shapes] == ["TGT  LOCK  0.90", None]
 
 
 def test_debug_switch_on_shows_bytetrack_numbers():
     debug = drone_render.Style(**{**STYLE.__dict__, "show_ids": True})
     shapes = plan([drone_at(1, 50, 100), drone_at(2, 300, 100)], {1, 2}, seen_at(50), debug)
-    assert [s.label for s in shapes] == ["TARGET 1", "2"]
+    assert [s.label for s in shapes] == ["TGT #1  LOCK  0.90", "#2"]
+
+
+# --- TOP BAR (HUD) and the trail near the target -----------------------------
+
+def test_top_bar_shows_state_track_time_and_speed():
+    text = drone_render.hud_text(drone_track.State.LOCKED, tracked_frames=180,
+                                 video_fps=VIDEO_FPS, measured_fps=12.2)
+    assert text == "STATE: LOCKED   TRACK 00:06.0   12 FPS"
+
+
+def test_top_bar_without_target_shows_no_track_time():
+    text = drone_render.hud_text(drone_track.State.SEARCHING, tracked_frames=0,
+                                 video_fps=VIDEO_FPS, measured_fps=12.2)
+    assert text == "STATE: SEARCHING   TRACK --:--.-   12 FPS"
+
+
+def test_trail_stops_at_the_brackets_so_it_never_covers_the_drone():
+    # Target box 42.5..57.5 (+ padding): points inside it are not drawn.
+    trail = ((10.0, 100.0), (30.0, 100.0), (48.0, 100.0), (50.0, 100.0))
+    box = drone_render.Box(42.5, 92.5, 57.5, 107.5, RED, 3, None)
+    assert drone_render.trail_outside(trail, box) == ((10.0, 100.0), (30.0, 100.0))
 
 
 # --- COLOUR picker (RGB hex) -> OpenCV (BGR) ---------------------------------
@@ -152,7 +182,7 @@ def test_bad_colour_text_is_a_clear_error(bad):
 def test_drawing_the_target_puts_red_on_the_frame():
     frame = np.zeros((200, 400, 3), dtype=np.uint8)
     shapes = plan([drone_at(1, 50, 100)], {1}, seen_at(50))
-    out = drone_render.draw(frame, shapes, trail=(), state=drone_track.State.LOCKED, style=STYLE)
+    out = drone_render.draw(frame, shapes, trail=(), hud="STATE: LOCKED", style=STYLE)
     red_pixels = np.all(out == RED, axis=2).sum()
     assert red_pixels > 0 and frame.sum() == 0  # red drawn on a COPY; input frame untouched
 
@@ -162,5 +192,19 @@ def test_drawing_lost_circle_and_trail_also_paints_red():
     memory = drone_track.TargetMemory(1, ((40.0, 150.0), (50.0, 150.0)), frames_lost=3)
     shapes = plan([], set(), memory)
     trail = ((20.0, 150.0), (30.0, 150.0))
-    out = drone_render.draw(frame, shapes, trail, drone_track.State.LOST, STYLE)
+    out = drone_render.draw(frame, shapes, trail, "STATE: LOST", STYLE)
     assert np.all(out == RED, axis=2).sum() > 0
+
+
+def test_crosshair_switch_draws_lines_across_the_screen():
+    # Far left on the target's row (x=5, y=100): red only when the switch is on.
+    frame = np.zeros((200, 400, 3), dtype=np.uint8)
+    shapes = plan([drone_at(1, 200, 100)], {1}, seen_at(200))
+    on = drone_render.Style(**{**STYLE.__dict__, "crosshair": True})
+    with_lines = drone_render.draw(frame, shapes, (), "STATE: LOCKED", on)
+    without = drone_render.draw(frame, shapes, (), "STATE: LOCKED", STYLE)
+    # Lines are anti-aliased (smooth edges), so a 1 px line is "mostly red", not exactly 255.
+    def reddish(pixel: np.ndarray) -> bool:
+        blue, green, red = (int(v) for v in pixel)
+        return red > 150 and blue < 60 and green < 60
+    assert reddish(with_lines[100, 5]) and not reddish(without[100, 5])
