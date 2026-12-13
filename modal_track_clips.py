@@ -116,7 +116,8 @@ halmstad_image = (  # installs first, our own files last (Modal rule)
 
 @app.function(image=halmstad_image, volumes={VOLUME_ROOT: volume}, cpu=2, memory=4096,
               timeout=TIMEOUT_S)
-def tiny_clips_remote(candidates: list[str]) -> dict:
+def tiny_clips_remote(candidates: list[str], picks: int = HALMSTAD_PICKS,
+                      folder: str = "halmstad") -> dict:
     """Median drone box per candidate video, copy the smallest few + Anti-UAV style labels."""
     import json
     import zipfile
@@ -125,7 +126,7 @@ def tiny_clips_remote(candidates: list[str]) -> dict:
 
     import clip_pick
 
-    tmp, out = Path("/tmp/h"), OUT / "halmstad"
+    tmp, out = Path("/tmp/h"), OUT / folder
     labels, areas = {}, {}
     with zipfile.ZipFile(HALMSTAD_ZIP) as zf:
         names = zf.namelist()
@@ -133,7 +134,7 @@ def tiny_clips_remote(candidates: list[str]) -> dict:
             mat = next(n for n in names if n.endswith(f"/Video_V/{video}_LABELS.mat"))
             labels[video] = clip_pick.label_from_boxes(load_groundtruth(zf.extract(mat, tmp)))
             areas[video] = clip_pick.median_area(labels[video])
-        picked = clip_pick.smallest(areas, HALMSTAD_PICKS)
+        picked = clip_pick.smallest(areas, picks)
         for video in picked:
             target = out / video
             target.mkdir(parents=True, exist_ok=True)
@@ -190,6 +191,71 @@ def dut_tracking_remote() -> dict:
 @app.local_entrypoint()
 def dut_tracking() -> None:
     call = dut_tracking_remote.spawn()
+    print(f"call id: {call.object_id}")
+    print(call.get())
+
+
+@app.local_entrypoint()
+def clip7_labels() -> None:
+    """Labels for 7-drone-distant (= Halmstad V_DRONE_111) to score the zoom fix honestly."""
+    call = tiny_clips_remote.spawn(["V_DRONE_111"], 1, "clip7")
+    print(f"call id: {call.object_id}")
+    print(call.get())
+
+
+DUT_FPS = 25.0  # the jpg frames carry no rate; only changes the "LOST 1.2s" text
+dut_image = (
+    modal.Image.debian_slim(python_version="3.11")
+    .pip_install("opencv-python-headless==4.10.0.84", "numpy<2.3")
+    .add_local_python_source("clip_pick")
+)
+
+
+@app.function(image=dut_image, volumes={VOLUME_ROOT: volume}, cpu=4, memory=8192,
+              timeout=TIMEOUT_S)
+def dut_to_videos_remote() -> dict:
+    """DUT tracking jpg frames -> one small mp4 (max 1280 px wide) + visible.json per video."""
+    import json
+    import shutil
+    import zipfile
+
+    import cv2
+
+    import clip_pick
+
+    raw = Path(VOLUME_ROOT) / "raw"
+    tmp, out = Path("/tmp/dut"), OUT / "dut"
+    with zipfile.ZipFile(raw / "dut-tracking-img.zip") as zf:
+        zf.extractall(tmp)
+    with zipfile.ZipFile(raw / "dut-tracking-gt.zip") as zf:
+        gts = {Path(n).name.split("_gt")[0]: zf.read(n).decode()
+               for n in zf.namelist() if n.endswith("_gt.txt")}
+    report = {}
+    for folder in sorted(p for p in tmp.rglob("video*") if p.is_dir()):
+        frames = sorted(folder.glob("*.jpg"))
+        first = cv2.imread(str(frames[0]))
+        scale = min(1.0, 1280 / first.shape[1])
+        size = (round(first.shape[1] * scale), round(first.shape[0] * scale))
+        label = clip_pick.label_from_dut(gts[folder.name])
+        label["gt_rect"] = [[v * scale for v in r] for r in label["gt_rect"]]
+        target = out / folder.name
+        target.mkdir(parents=True, exist_ok=True)
+        writer = cv2.VideoWriter(str(target / "visible.mp4"), cv2.VideoWriter_fourcc(*"mp4v"),  # type: ignore[attr-defined]
+                                 DUT_FPS, size)
+        for f in frames:
+            writer.write(cv2.resize(cv2.imread(str(f)), size, interpolation=cv2.INTER_AREA))
+        writer.release()
+        (target / "visible.json").write_text(json.dumps(label))
+        report[folder.name] = {"frames": len(frames), "labels": len(label["exist"]),
+                               "size_in": [first.shape[1], first.shape[0]], "scale": scale}
+    shutil.rmtree(tmp)
+    volume.commit()
+    return report
+
+
+@app.local_entrypoint()
+def dut_videos() -> None:
+    call = dut_to_videos_remote.spawn()
     print(f"call id: {call.object_id}")
     print(call.get())
 

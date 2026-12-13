@@ -123,3 +123,16 @@ def label_from_boxes(boxes: list[tuple[float, float, float, float] | None]) -> d
 def smallest(areas: dict[str, float], count: int) -> list[str]:
     """Names of the `count` clips with the smallest median drone box."""
     return sorted(areas, key=lambda name: areas[name])[:count]
+
+
+def label_from_dut(text: str) -> dict:
+    """DUT tracking ground truth ("x y w h" per line, one line per frame) -> the Anti-UAV
+    label format. An all-zero box means no drone in that frame."""
+    boxes: list[tuple[float, float, float, float] | None] = []
+    for number, line in enumerate(text.strip().splitlines(), start=1):
+        values = [float(v) for v in line.replace(",", " ").split()]
+        if len(values) != 4:
+            raise ValueError(f"DUT label line {number}: expected 4 numbers, got {line!r}")
+        boxes.append(None if values[2] <= 0 or values[3] <= 0 else
+                     (values[0], values[1], values[2], values[3]))
+    return label_from_boxes(boxes)
