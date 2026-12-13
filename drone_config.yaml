@@ -104,3 +104,7 @@ track:
   zoom_scan_every: 5      # frames between whole-picture scans when there is no target
   zoom_dup_iou: 0.3       # a zoom box overlapping a normal box this much = same drone
   show_zoom: false        # debug switch: draw where the zoom looked (thin grey squares)
+  # fixes 4 + 5 (drone_track.py) and sticky zoom (drone_zoom.py), switched on 2026-12-14
+  size_ratio: 2.0         # fix 4: take a lost target back only between half and double its size
+  single_max_lost: 10     # fix 5: until 10 lost frames, ONE fitting drone anywhere = ours
+  zoom_hold: 30           # sticky zoom: keep zooming 30 frames (~1 s) once it was needed
