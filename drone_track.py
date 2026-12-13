@@ -13,7 +13,11 @@ WHAT IT DOES (built step by step, test-first)
          the drone's speed, up to a cap. The CONFIRMED drone closest to the guess
          inside the circle becomes the target again (ByteTrack may have given it
          a new ID). Lost longer than max_lost_frames -> give up (no target).
-    Later steps (not written yet): states, trail, drawing.
+    D6.4 STATES for the screen: SEARCHING (nothing seen), CONFIRMING (seen, not
+         yet M of N), LOCKED (following; a 1-2 frame miss still counts, so the
+         box does not flicker), LOST (missing grace_frames or more), REACQUIRED
+         (back after a real loss; shown ~1 s, then LOCKED again).
+    Later steps (not written yet): trail, drawing.
 
 INPUTS
     update_history(history, seen_ids, window): the track IDs ByteTrack returned
@@ -30,6 +34,7 @@ OUTPUTS
     choose_target / click_target -> the target ID to follow now, or None.
     follow -> a NEW TargetMemory (seen: center added; missing: frames_lost + 1;
     found again: new ID; lost too long: empty memory = no target).
+    track_state -> the State to show on screen this frame.
 
 WHAT TO CHECK IF IT BREAKS
     - A real drone is never confirmed: the detector misses it too often (fewer
@@ -49,6 +54,7 @@ WHAT TO CHECK IF IT BREAKS
 
 import math
 from dataclasses import dataclass, replace
+from enum import Enum
 
 import tracker  # module 3: the Track box type
 from select_target import pick_track  # module 4: which box contains a click
@@ -66,6 +72,18 @@ class LostSettings:
     max_radius: float       # the circle never gets bigger than this
     max_lost_frames: int    # give up after this many frames missing
     speed_window: int       # how many recent centers are used to average the speed
+    grace_frames: int       # missing fewer frames than this still counts as LOCKED
+    reacquired_show_frames: int  # how long "RE-ACQUIRED" stays on screen
+
+
+class State(Enum):
+    """What the screen says about the target. The value is the text shown."""
+
+    SEARCHING = "SEARCHING"
+    CONFIRMING = "CONFIRMING"
+    LOCKED = "LOCKED"
+    LOST = "LOST"
+    REACQUIRED = "RE-ACQUIRED"
 
 
 @dataclass(frozen=True)
@@ -75,6 +93,7 @@ class TargetMemory:
     target_id: int | None = None          # None = no target
     centers: tuple[Point, ...] = ()       # recent box centers, oldest first
     frames_lost: int = 0                  # 0 = seen in the last frame
+    frames_since_return: int | None = None  # None = no real loss since the lock
 
 
 def update_history(history: History, seen_ids: set[int], window: int) -> History:
@@ -182,9 +201,12 @@ def follow(
     seen = next((t for t in tracks if t.track_id == memory.target_id), None)
     if seen is not None:
         recent = (*memory.centers, center_of(seen))[-settings.speed_window:]
-        return replace(memory, centers=recent, frames_lost=0)
+        return replace(
+            memory, centers=recent, frames_lost=0,
+            frames_since_return=_since_return(memory, settings),
+        )
 
-    lost = replace(memory, frames_lost=memory.frames_lost + 1)
+    lost = replace(memory, frames_lost=memory.frames_lost + 1, frames_since_return=None)
     if lost.frames_lost > settings.max_lost_frames:
         return TargetMemory()  # give up honestly: no target
     found = _closest_in_circle(lost, tracks, confirmed, settings)
@@ -192,7 +214,33 @@ def follow(
         return lost
     # Found again (maybe with a new ID). Start the speed fresh: the old centers
     # are from before the gap, so they would give a wrong per-frame speed.
-    return TargetMemory(found.track_id, (center_of(found),), 0)
+    return TargetMemory(
+        found.track_id, (center_of(found),), 0, _since_return(lost, settings)
+    )
+
+
+def _since_return(before: TargetMemory, settings: LostSettings) -> int | None:
+    """Count frames since the target came back from a REAL loss (None = no such return).
+
+    A miss shorter than grace_frames is a detector blink, not a real loss.
+    """
+    if before.frames_lost >= settings.grace_frames:
+        return 0  # just came back from a real loss
+    if before.frames_since_return is None:
+        return None
+    return before.frames_since_return + 1
+
+
+def track_state(memory: TargetMemory, history: History, settings: LostSettings) -> State:
+    """The state to show on screen this frame."""
+    if memory.target_id is None:
+        return State.CONFIRMING if history else State.SEARCHING
+    if memory.frames_lost >= settings.grace_frames:
+        return State.LOST
+    since = memory.frames_since_return
+    if since is not None and since < settings.reacquired_show_frames:
+        return State.REACQUIRED
+    return State.LOCKED
 
 
 def _closest_in_circle(
