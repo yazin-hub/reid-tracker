@@ -138,11 +138,14 @@ def run(
     switches: dict[str, bool | None],
     max_frames: int | None,
     weights: Path | None = None,
+    name: str | None = None,
 ) -> Path:
     """switches: show_ids / crosshair / show_trail (None = use the config).
 
     weights: another model file (e.g. stage 1) instead of the config's; results go to a
     sub-folder named after it, so runs never overwrite each other.
+    name: results folder name (default: the video's file name; Anti-UAV clips are all
+    called visible.mp4, so they pass their clip name).
     """
     from ultralytics import YOLO  # heavy import: only when a video is really run
 
@@ -154,7 +157,7 @@ def run(
         asso_func=str(cfg["bytetrack_match"]),
         centroid_max_distance=float(cfg["bytetrack_max_distance"]),
     )
-    out_dir = RESULTS / f"19-tracking-{date.today()}" / video.stem
+    out_dir = RESULTS / f"19-tracking-{date.today()}" / (name or video.stem)
     if weights is not None:
         out_dir = out_dir / weights.stem
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -224,6 +227,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--max-frames", type=int, default=None)
     parser.add_argument("--weights", type=Path, default=None,
                         help="another model file instead of the config's (e.g. stage 1)")
+    parser.add_argument("--name", default=None, help="results folder name (default: file name)")
     return parser.parse_args()
 
 
@@ -235,4 +239,4 @@ if __name__ == "__main__":
         "crosshair": True if args.crosshair else None,
         "show_trail": False if args.no_trail else None,
     }
-    run(args.video, track_cfg, switches, args.max_frames, args.weights)
+    run(args.video, track_cfg, switches, args.max_frames, args.weights, args.name)
