@@ -150,7 +150,9 @@ def run(
     model_path = weights or Path(cfg["weights"]).expanduser()
     model = YOLO(str(model_path))
     byte = tracker.ByteTrackTracker(
-        int(cfg["bytetrack_buffer"]), float(cfg["bytetrack_iou"]), float(cfg["det_conf"])
+        int(cfg["bytetrack_buffer"]), float(cfg["bytetrack_iou"]), float(cfg["det_conf"]),
+        asso_func=str(cfg["bytetrack_match"]),
+        centroid_max_distance=float(cfg["bytetrack_max_distance"]),
     )
     out_dir = RESULTS / f"19-tracking-{date.today()}" / video.stem
     if weights is not None:

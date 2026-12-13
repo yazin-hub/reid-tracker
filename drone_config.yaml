@@ -72,7 +72,9 @@ track:
   imgsz: 1280
   det_conf: 0.25            # same cut as the detector scores (baseline.score_conf)
   bytetrack_buffer: 30      # frames ByteTrack keeps a lost track before forgetting it
-  bytetrack_iou: 0.1        # loose overlap: tiny drones barely overlap frame to frame
+  bytetrack_iou: 0.1        # loose overlap (only used when bytetrack_match is iou)
+  bytetrack_match: centroid # fix 2 (D6.5): match by centre distance, not overlap (tiny drones)
+  bytetrack_max_distance: 0.05  # centroid limit = 5% of the image diagonal (~110 px at 1080p)
   confirm_need: 3           # a drone counts after 3 ...
   confirm_window: 5         # ... of the last 5 frames
   click_margin: 20          # px around a box that still counts as a click
