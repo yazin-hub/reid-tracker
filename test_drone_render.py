@@ -31,7 +31,7 @@ VIDEO_FPS = 30.0
 
 LOST_SETTINGS = drone_track.LostSettings(
     base_radius=30.0, min_growth=10.0, max_radius=200.0, max_lost_frames=60,
-    speed_window=5, grace_frames=3, reacquired_show_frames=30,
+    speed_window=5, speed_decay_frames=10, grace_frames=3, reacquired_show_frames=30,
 )
 
 
@@ -116,11 +116,13 @@ def test_unconfirmed_box_is_not_drawn():
 
 
 def test_lost_target_gets_a_red_dashed_search_circle_at_the_guess():
-    # Moving 10 px/frame, last at x=50, lost 3 frames -> guess x=80, radius 30+10*3=60.
+    # Moving 10 px/frame, last at x=50, lost 3 frames -> slowing guess x=75.9,
+    # radius 30+10*3=60.
     memory = drone_track.TargetMemory(1, ((40.0, 100.0), (50.0, 100.0)), frames_lost=3)
     circle = plan([], set(), memory)[0]
-    assert (circle.center, circle.radius, circle.color, circle.dashed, circle.label) == (
-        (80.0, 100.0), 60.0, RED, True, "TGT  LOST  0.1s",  # 3 frames at 30 FPS
+    assert circle.center == (pytest.approx(75.92, abs=0.01), 100.0)
+    assert (circle.radius, circle.color, circle.dashed, circle.label) == (
+        60.0, RED, True, "TGT  LOST  0.1s",  # 3 frames at 30 FPS
     )
 
 

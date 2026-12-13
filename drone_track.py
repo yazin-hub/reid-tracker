@@ -8,8 +8,9 @@ WHAT IT DOES (built step by step, test-first)
          if several appear at once), then STAY on it: a more confident drone does
          not steal the lock. Only a click on another confirmed drone switches.
     D6.3 LOST + RE-ACQUIRE (motion only, no appearance): when the target is
-         missing, guess where it moved (average speed over the last frames) and
-         search a circle around the guess. The circle grows with time lost and
+         missing, guess where it moved (average speed over the last frames, trusted
+         LESS the longer it is lost, so the guess slows down and stops instead of
+         running away) and search a circle around the guess. The circle grows with time lost and
          the drone's speed, up to a cap. The CONFIRMED drone closest to the guess
          inside the circle becomes the target again (ByteTrack may have given it
          a new ID). Lost longer than max_lost_frames -> give up (no target).
@@ -74,6 +75,7 @@ class LostSettings:
     max_radius: float       # the circle never gets bigger than this
     max_lost_frames: int    # give up after this many frames missing
     speed_window: int       # how many recent centers are used to average the speed
+    speed_decay_frames: float  # the guess slows down: it never moves more than speed x this
     grace_frames: int       # missing fewer frames than this still counts as LOCKED
     reacquired_show_frames: int  # how long "RE-ACQUIRED" stays on screen
 
@@ -175,13 +177,21 @@ def average_velocity(centers: tuple[Point, ...]) -> Point:
     return ((last_x - first_x) / steps, (last_y - first_y) / steps)
 
 
-def predicted_center(memory: TargetMemory) -> Point:
-    """Where the target should be now: last center + speed x frames lost."""
+def predicted_center(memory: TargetMemory, settings: LostSettings) -> Point:
+    """Where the target should be now: last center + a SLOWING move along its speed.
+
+    Full speed for t lost frames would move speed x t, which runs away when the
+    speed estimate is a little wrong (a hovering drone's box wobbles). Instead the
+    move is speed x tau x (1 - e^(-t / tau)), tau = speed_decay_frames: at first
+    almost full speed, then slower, never more than speed x tau in total.
+    """
     if not memory.centers:
         raise ValueError("predicted_center needs at least one seen center")
     last_x, last_y = memory.centers[-1]
     speed_x, speed_y = average_velocity(memory.centers)
-    return (last_x + speed_x * memory.frames_lost, last_y + speed_y * memory.frames_lost)
+    tau = settings.speed_decay_frames
+    travelled = tau * (1 - math.exp(-memory.frames_lost / tau))  # "effective frames" moved
+    return (last_x + speed_x * travelled, last_y + speed_y * travelled)
 
 
 def search_radius(memory: TargetMemory, settings: LostSettings) -> float:
@@ -252,7 +262,7 @@ def _closest_in_circle(
     settings: LostSettings,
 ) -> tracker.Track | None:
     """The confirmed drone closest to the guess, if it is inside the search circle."""
-    guess = predicted_center(memory)
+    guess = predicted_center(memory, settings)
     radius = search_radius(memory, settings)
     best: tracker.Track | None = None
     best_distance = radius

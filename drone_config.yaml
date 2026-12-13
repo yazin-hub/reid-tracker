@@ -81,6 +81,7 @@ track:
   max_radius: 200           # px cap
   max_lost_frames: 60       # give up after ~2 s at 30 FPS
   speed_window: 5           # centers used to average the speed
+  speed_decay_frames: 10    # guess slows down; moves at most speed x 10 frames (fix 1, D6.5)
   grace_frames: 3           # 1-2 missed frames still LOCKED (no flicker)
   reacquired_show_frames: 30  # "RE-ACQUIRED" label ~1 s
   target_color: "#FF0000"   # red  (colour picker style, RGB hex)
