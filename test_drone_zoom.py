@@ -94,3 +94,26 @@ def test_bad_settings_are_a_clear_error():
     with pytest.raises(ValueError, match="scan_every"):
         dz.ZoomSettings(window=160, scan_rows=2, scan_cols=2, scan_overlap=0.1,
                         scan_every=0, dup_iou=0.3)
+
+
+# --- sticky zoom: once needed, keep zooming for `hold` frames (no on/off flicker) -----
+
+def test_hold_restarts_whenever_zoom_is_needed():
+    assert dz.next_hold(left=3, needed=True, hold=30) == 30
+
+
+def test_hold_counts_down_when_not_needed_and_stops_at_zero():
+    assert dz.next_hold(left=3, needed=False, hold=30) == 2
+    assert dz.next_hold(left=0, needed=False, hold=30) == 0
+
+
+def test_holding_keeps_one_window_on_the_locked_target():
+    locked = TargetMemory(1, ((300.0, 250.0),), 0)
+    assert dz.plan_windows(locked, 7, W, H, LOST, ZOOM, holding=True) == [
+        dz.Window(220, 170, 380, 330)]
+
+
+def test_zoom_needed_only_when_the_target_is_lost_or_absent():
+    assert dz.zoom_needed(TargetMemory(1, ((1.0, 1.0),), 2)) is True
+    assert dz.zoom_needed(TargetMemory()) is True
+    assert dz.zoom_needed(TargetMemory(1, ((1.0, 1.0),), 0)) is False
