@@ -310,23 +310,25 @@ def _draw_hud(image: np.ndarray, text: str) -> None:
 MAGNIFIER_GAP = 10  # px between the magnifier and the frame edge / top bar
 
 
-def add_magnifier(frame: np.ndarray, window: drone_zoom.Window | None, side: int) -> np.ndarray:
-    """Demo switch: paste the zoom window, enlarged to `side` px, in the top-right corner, so
-    people SEE what the zoom looks at. A copy is returned; no window = unchanged copy."""
-    out = frame.copy()
+def add_magnifier(drawn: np.ndarray, clean: np.ndarray, window: drone_zoom.Window | None,
+                  side: int, factor: int) -> np.ndarray:
+    """Demo switch: the CENTRE of the zoom window, taken from the clean camera frame (no
+    drawings), enlarged `factor` times to `side` px, pasted in the top-right corner of a copy
+    of `drawn`. People SEE what the zoom looks at. No window = unchanged copy."""
+    out = drawn.copy()
     if window is None:
         return out
-    piece = frame[window.y1:window.y2, window.x1:window.x2]
-    if piece.size == 0:
-        return out
-    big = cv2.resize(piece, (side, side), interpolation=cv2.INTER_CUBIC)
+    half = side / factor / 2
+    cx, cy = (window.x1 + window.x2) / 2, (window.y1 + window.y2) / 2
+    x1, y1 = max(0, round(cx - half)), max(0, round(cy - half))
+    piece = clean[y1:round(cy + half), x1:round(cx + half)]
     top = HUD_HEIGHT + MAGNIFIER_GAP
     left = out.shape[1] - side - MAGNIFIER_GAP
-    if left < 0 or top + side > out.shape[0]:
-        return out  # picture too small for the magnifier: skip rather than crash
-    out[top:top + side, left:left + side] = big
+    if piece.size == 0 or left < 0 or top + side > out.shape[0]:
+        return out  # nothing to show, or picture too small: skip rather than crash
+    out[top:top + side, left:left + side] = cv2.resize(piece, (side, side),
+                                                       interpolation=cv2.INTER_CUBIC)
     cv2.rectangle(out, (left - 1, top - 1), (left + side, top + side), ZONE_GREY, 1)
-    zoom = side / max(window.x2 - window.x1, 1)
-    cv2.putText(out, f"ZOOM x{zoom:.0f}", (left + 4, top + side - 6), cv2.FONT_HERSHEY_PLAIN,
+    cv2.putText(out, f"ZOOM x{factor}", (left + 4, top + side - 6), cv2.FONT_HERSHEY_PLAIN,
                 1.0, ZONE_GREY, 1, cv2.LINE_AA)
     return out

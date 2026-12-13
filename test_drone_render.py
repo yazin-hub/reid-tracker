@@ -241,20 +241,23 @@ def test_a_zone_is_drawn_as_a_thin_grey_full_rectangle():
 
 # --- demo switch: magnifier corner (shows what the zoom sees) ---------------------------
 
-def test_magnifier_shows_the_zoomed_piece_in_the_top_right_corner():
+def test_magnifier_enlarges_the_centre_of_the_window_from_the_clean_frame():
     import numpy as np
 
     from drone_zoom import Window
-    frame = np.zeros((400, 600, 3), dtype=np.uint8)
-    frame[100:120, 100:120] = 255                       # a white "drone" inside the window
-    out = drone_render.add_magnifier(frame, Window(60, 60, 160, 160), side=200)
-    inset = out[drone_render.HUD_HEIGHT + 10: drone_render.HUD_HEIGHT + 210, 390:590]
-    assert inset.shape[:2] == (200, 200)
-    assert inset[100, 100].tolist() == [255, 255, 255]  # centre of the window, enlarged 2x
-    assert frame.max() == 255 and frame[100:120, 100:120].min() == 255  # original untouched
+    clean = np.zeros((400, 600, 3), dtype=np.uint8)
+    clean[105:115, 105:115] = 255                      # a white "drone" at the window centre
+    drawn = clean.copy()
+    drawn[100:120, 100:120] = (0, 0, 255)              # our red drawing on top of it
+    out = drone_render.add_magnifier(drawn, clean, Window(60, 60, 160, 160), side=200, factor=4)
+    top = drone_render.HUD_HEIGHT + drone_render.MAGNIFIER_GAP
+    inset = out[top:top + 200, 390:590]
+    assert inset[100, 100].tolist() == [255, 255, 255]  # clean picture, not the red drawing
+    assert inset[10, 10].tolist() == [0, 0, 0]          # 50 px piece -> x4: corner is black sky
+    assert drawn[110, 110].tolist() == [0, 0, 255]      # inputs untouched
 
 
 def test_no_window_means_no_magnifier():
     import numpy as np
     frame = np.zeros((400, 600, 3), dtype=np.uint8)
-    assert (drone_render.add_magnifier(frame, None, side=200) == frame).all()
+    assert (drone_render.add_magnifier(frame, frame, None, side=200, factor=4) == frame).all()

@@ -54,6 +54,7 @@ BOX_FIELDS = ["frame", "track_id", "x1", "y1", "x2", "y2", "conf", "confirmed", 
 
 
 MAGNIFIER_SHARE = 0.35  # magnifier side = this share of the picture's shorter side
+MAGNIFIER_FACTOR = 4    # how many times the magnifier enlarges
 
 
 def settings_from_config(
@@ -238,7 +239,8 @@ def run(
             drawn = drone_render.draw(frame, shapes, trail, hud, style)
             if cfg.get("magnifier", False) and len(windows) == 1:  # LOST: one zoom window
                 side = round(min(frame.shape[:2]) * MAGNIFIER_SHARE)
-                drawn = drone_render.add_magnifier(drawn, windows[0], side)
+                drawn = drone_render.add_magnifier(drawn, frame, windows[0], side,
+                                                   MAGNIFIER_FACTOR)
             scale = min(1.0, SAVE_MAX / max(drawn.shape[:2]))
             small = cv2.resize(drawn, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
             if writer is None:
