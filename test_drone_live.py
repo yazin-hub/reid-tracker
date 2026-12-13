@@ -1,0 +1,47 @@
+"""test_drone_live.py - D6.5 tests for drone_live.py (the video loop's helpers).
+
+The loop itself (model + video) is checked by watching the output video.
+These tests cover the parts that are pure logic: config -> settings, and
+the detector's raw numbers -> Detection boxes.
+
+Run:  .venv/bin/python -m pytest test_drone_live.py -q
+"""
+
+import numpy as np
+
+import drone_live
+
+CONFIG = {
+    "confirm_need": 3, "confirm_window": 5, "click_margin": 20,
+    "base_radius": 30, "min_growth": 10, "max_radius": 200, "max_lost_frames": 60,
+    "speed_window": 5, "grace_frames": 3, "reacquired_show_frames": 30,
+    "target_color": "#FF0000", "other_color": "#FFFF00",
+    "target_thickness": 3, "other_thickness": 2, "trail_length": 30, "show_ids": False,
+}
+
+
+def test_config_colours_become_bgr_for_opencv():
+    _, _, style = drone_live.settings_from_config(CONFIG)
+    assert (style.target_color, style.other_color) == ((0, 0, 255), (0, 255, 255))
+
+
+def test_config_numbers_reach_the_settings():
+    confirm, lost, _ = drone_live.settings_from_config(CONFIG)
+    assert (confirm.need, confirm.window, lost.max_radius, lost.grace_frames) == (3, 5, 200.0, 3)
+
+
+def test_debug_flag_overrides_the_config():
+    _, _, style = drone_live.settings_from_config(CONFIG, show_ids=True)
+    assert style.show_ids is True
+
+
+def test_raw_boxes_become_detections():
+    xyxy = np.array([[10.0, 20.0, 30.0, 40.0]])
+    conf = np.array([0.8])
+    detections = drone_live.to_detections(xyxy, conf)
+    d = detections[0]
+    assert (d.x1, d.y1, d.x2, d.y2, d.conf, d.cls_id) == (10.0, 20.0, 30.0, 40.0, 0.8, 0)
+
+
+def test_no_boxes_gives_no_detections():
+    assert drone_live.to_detections(np.zeros((0, 4)), np.zeros(0)) == []
