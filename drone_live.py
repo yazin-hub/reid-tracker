@@ -189,6 +189,7 @@ def run(
 
     confirm, lost, style = settings_from_config(cfg, **switches)
     zoom = zoom_from_config(cfg)
+    hold = int(cfg.get("zoom_hold", 0))  # sticky zoom frames (0 = off)
     model_path = weights or Path(cfg["weights"]).expanduser()
     model = YOLO(str(model_path))
     byte = tracker.ByteTrackTracker(
@@ -209,7 +210,7 @@ def run(
     tracking = drone_track.Tracking()
     trail: tuple[drone_track.Point, ...] = ()
     writer, rows, boxes, times = None, [], [], []
-    frame_idx, tracked_frames = 0, 0
+    frame_idx, tracked_frames, hold_left = 0, 0, 0
     try:
         while max_frames is None or frame_idx < max_frames:
             ok, frame = cap.read()
@@ -217,11 +218,14 @@ def run(
                 break
             start = time.perf_counter()
             windows = [] if zoom is None else drone_zoom.plan_windows(
-                tracking.memory, frame_idx, frame.shape[1], frame.shape[0], lost, zoom)
+                tracking.memory, frame_idx, frame.shape[1], frame.shape[0], lost, zoom,
+                holding=hold_left > 0)
             detections = detect_with_zoom(lambda image: detect(model, image, cfg), frame,
                                           windows, zoom.dup_iou if zoom else 0.0)
             tracks = byte.update(detections, frame)
             tracking = drone_track.step(tracking, tracks, None, confirm, lost)
+            hold_left = drone_zoom.next_hold(
+                hold_left, hold > 0 and drone_zoom.zoom_needed(tracking.memory), hold)
             times.append(time.perf_counter() - start)
 
             trail = drone_render.update_trail(trail, tracking.memory, tracking.new_lock,

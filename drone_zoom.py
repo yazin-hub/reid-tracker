@@ -100,11 +100,24 @@ def merge(full: list[Detection], extra: list[Detection], dup_iou: float) -> list
     return kept
 
 
+def zoom_needed(memory: TargetMemory) -> bool:
+    """The zoom is needed while the target is lost, or when there is no target at all."""
+    return memory.target_id is None or memory.frames_lost > 0
+
+
+def next_hold(left: int, needed: bool, hold: int) -> int:
+    """Sticky zoom: frames left to keep zooming. Restarts to `hold` whenever the zoom is
+    needed, else counts down, so the zoom does not flick on/off every other frame."""
+    return hold if needed else max(0, left - 1)
+
+
 def plan_windows(memory: TargetMemory, frame_idx: int, width: int, height: int,
-                 lost: LostSettings, zoom: ZoomSettings) -> list[Window]:
-    """Where to take the extra zoomed look this frame (see the module text)."""
+                 lost: LostSettings, zoom: ZoomSettings, holding: bool = False) -> list[Window]:
+    """Where to take the extra zoomed look this frame (see the module text).
+
+    holding: sticky zoom is on -> keep one window on a LOCKED target too."""
     if memory.target_id is not None:
-        if memory.frames_lost == 0 or not memory.centers:
+        if not memory.centers or (memory.frames_lost == 0 and not holding):
             return []
         return [zoom_window(predicted_center(memory, lost), zoom.window, width, height)]
     if frame_idx % zoom.scan_every:
