@@ -139,6 +139,7 @@ def zoom_from_config(cfg: dict) -> drone_zoom.ZoomSettings | None:
         window=int(cfg["zoom_window"]), scan_rows=int(cfg["zoom_scan_rows"]),
         scan_cols=int(cfg["zoom_scan_cols"]), scan_overlap=float(cfg["zoom_scan_overlap"]),
         scan_every=int(cfg["zoom_scan_every"]), dup_iou=float(cfg["zoom_dup_iou"]),
+        tiny_px=float(cfg.get("zoom_tiny_px", 0.0)),
     )
 
 
@@ -147,6 +148,7 @@ def detect_with_zoom(
     frame: np.ndarray,
     windows: list[drone_zoom.Window],
     dup_iou: float,
+    tiny_px: float = 0.0,
 ) -> list[proposer.Detection]:
     """Full-picture detections + extra ones found in zoomed windows (fix 3).
 
@@ -158,6 +160,7 @@ def detect_with_zoom(
         for w in windows
         for d in look(frame[w.y1:w.y2, w.x1:w.x2])
     ]
+    extra = drone_zoom.keep_tiny(extra, tiny_px)
     return drone_zoom.merge(full, extra, dup_iou)
 
 
@@ -221,7 +224,8 @@ def run(
                 tracking.memory, frame_idx, frame.shape[1], frame.shape[0], lost, zoom,
                 holding=hold_left > 0)
             detections = detect_with_zoom(lambda image: detect(model, image, cfg), frame,
-                                          windows, zoom.dup_iou if zoom else 0.0)
+                                          windows, zoom.dup_iou if zoom else 0.0,
+                                          zoom.tiny_px if zoom else 0.0)
             tracks = byte.update(detections, frame)
             tracking = drone_track.step(tracking, tracks, None, confirm, lost)
             hold_left = drone_zoom.next_hold(

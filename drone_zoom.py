@@ -42,6 +42,7 @@ class ZoomSettings:
     scan_overlap: float  # share of a tile that overlaps its neighbour (drone on the seam)
     scan_every: int      # scan only every N frames (cost)
     dup_iou: float       # overlap above this = the same drone found twice
+    tiny_px: float = 0.0  # zoom only for drones smaller than this (box side, px); 0 = always
 
     def __post_init__(self) -> None:
         if self.scan_every < 1 or self.window < 1 or self.scan_rows < 1 or self.scan_cols < 1:
@@ -91,6 +92,13 @@ def _iou(a: Detection, b: Detection) -> float:
     return inter / ((a.x2 - a.x1) * (a.y2 - a.y1) + (b.x2 - b.x1) * (b.y2 - b.y1) - inter)
 
 
+def keep_tiny(found: list[Detection], tiny_px: float) -> list[Detection]:
+    """Zoom finds bigger than tiny_px are false finds (zoom exists for tiny drones only)."""
+    if tiny_px <= 0:
+        return list(found)
+    return [d for d in found if ((d.x2 - d.x1) * (d.y2 - d.y1)) ** 0.5 < tiny_px]
+
+
 def merge(full: list[Detection], extra: list[Detection], dup_iou: float) -> list[Detection]:
     """Normal detections + zoom detections that are not the same drone again."""
     kept = list(full)
@@ -119,6 +127,8 @@ def plan_windows(memory: TargetMemory, frame_idx: int, width: int, height: int,
     if memory.target_id is not None:
         if not memory.centers or (memory.frames_lost == 0 and not holding):
             return []
+        if zoom.tiny_px > 0 and memory.size is not None and memory.size >= zoom.tiny_px:
+            return []  # a normal-size drone: the full picture sees it, zoom only adds noise
         return [zoom_window(predicted_center(memory, lost), zoom.window, width, height)]
     if frame_idx % zoom.scan_every:
         return []
