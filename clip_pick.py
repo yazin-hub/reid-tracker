@@ -111,3 +111,15 @@ def pick(clips: list[ClipStats], per_category: int = 2) -> dict[str, list[str]]:
         used.update(chosen)
         picked[category] = chosen
     return picked
+
+
+def label_from_boxes(boxes: list[tuple[float, float, float, float] | None]) -> dict:
+    """Halmstad labels (one (x, y, w, h) or None per frame) -> the Anti-UAV label format,
+    so drone_track_eval.py scores both datasets the same way."""
+    return {"exist": [0 if b is None else 1 for b in boxes],
+            "gt_rect": [[] if b is None else [float(v) for v in b] for b in boxes]}
+
+
+def smallest(areas: dict[str, float], count: int) -> list[str]:
+    """Names of the `count` clips with the smallest median drone box."""
+    return sorted(areas, key=lambda name: areas[name])[:count]

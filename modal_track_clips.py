@@ -11,8 +11,13 @@ WHAT IT DOES
     /data/track-clips/val/<clip>/, and save all stats to /data/track-clips/val_stats.json.
     VAL only: the TEST split was already used once for the final detector test.
 
+TINY DRONES (halmstad): Anti-UAV has no drone under ~39 px, so the smallest drones come from
+    Halmstad DISTANT drone videos. Only TRAIN videos (Halmstad has no val; its test was used once
+    for the final detector test). Caveat: the detector trained on 1 frame per second of them.
+
 USAGE
     .venv/bin/modal run modal_track_clips.py            (prints the call id, waits ~5-10 min)
+    .venv/bin/modal run modal_track_clips.py::halmstad  (tiny drones, ~2-5 min)
     .venv/bin/modal volume get dut /track-clips ~/Desktop/omokai/drone/data/
 
 WHAT TO CHECK IF IT BREAKS
@@ -94,6 +99,60 @@ def pick_clips_remote() -> dict:
     (OUT / f"{SPLIT}_stats.json").write_text(json.dumps(summary, indent=1))
     volume.commit()
     return {"clips_scanned": len(stats), "picked": picked}
+
+
+HALMSTAD_ZIP = Path(VOLUME_ROOT) / "raw" / "halmstad.zip"
+HALMSTAD_PICKS = 4
+halmstad_image = (  # installs first, our own files last (Modal rule)
+    modal.Image.debian_slim(python_version="3.11")
+    .pip_install("opencv-python-headless==4.10.0.84", "numpy<2.3", "mcos-decoder")
+    .add_local_python_source("clip_pick")
+)
+
+
+@app.function(image=halmstad_image, volumes={VOLUME_ROOT: volume}, cpu=2, memory=4096,
+              timeout=TIMEOUT_S)
+def tiny_clips_remote(candidates: list[str]) -> dict:
+    """Median drone box per candidate video, copy the smallest few + Anti-UAV style labels."""
+    import json
+    import zipfile
+
+    from mcos_decoder import load_groundtruth  # type: ignore[import-not-found]  # Modal only
+
+    import clip_pick
+
+    tmp, out = Path("/tmp/h"), OUT / "halmstad"
+    labels, areas = {}, {}
+    with zipfile.ZipFile(HALMSTAD_ZIP) as zf:
+        names = zf.namelist()
+        for video in candidates:
+            mat = next(n for n in names if n.endswith(f"/Video_V/{video}_LABELS.mat"))
+            labels[video] = clip_pick.label_from_boxes(load_groundtruth(zf.extract(mat, tmp)))
+            areas[video] = clip_pick.median_area(labels[video])
+        picked = clip_pick.smallest(areas, HALMSTAD_PICKS)
+        for video in picked:
+            target = out / video
+            target.mkdir(parents=True, exist_ok=True)
+            mp4 = next(n for n in names if n.endswith(f"/Video_V/{video}.mp4"))
+            (target / "visible.mp4").write_bytes(zf.read(mp4))
+            (target / "visible.json").write_text(json.dumps(labels[video]))
+    (out / "areas.json").write_text(json.dumps(areas, indent=1))
+    volume.commit()
+    return {"areas": areas, "picked": picked}
+
+
+@app.local_entrypoint()
+def halmstad() -> None:
+    """Candidates = DISTANT DRONE videos of the TRAIN split, read from the recipe in git."""
+    import csv
+
+    recipe = Path(__file__).with_name("recipes") / "halmstad_frames.csv"
+    with open(recipe, newline="") as f:
+        candidates = sorted({r["video"] for r in csv.DictReader(f) if r["split"] == "train"
+                             and r["class"] == "DRONE" and r["distance"] == "DISTANT"})
+    call = tiny_clips_remote.spawn(candidates)
+    print(f"call id: {call.object_id}  ({len(candidates)} candidates)")
+    print(call.get())
 
 
 @app.local_entrypoint()

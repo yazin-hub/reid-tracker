@@ -110,3 +110,16 @@ def test_clip_stats_puts_all_four_numbers_together():
     exist = [1] * 5 + [0] * 12 + [1] * 5
     s = clip_pick.clip_stats("c1", label(rects, exist), brightness=12.5)
     assert s == clip_pick.ClipStats("c1", 12.5, 0, 400.0, 1)
+
+
+# --- Halmstad labels -> Anti-UAV style ---------------------------------------------
+
+def test_halmstad_boxes_become_exist_and_gt_rect():
+    boxes = [(10.0, 20.0, 5.0, 4.0), None]
+    assert clip_pick.label_from_boxes(boxes) == {
+        "exist": [1, 0], "gt_rect": [[10.0, 20.0, 5.0, 4.0], []]}
+
+
+def test_smallest_clips_are_picked_first():
+    areas = {"V_DRONE_001": 400.0, "V_DRONE_002": 36.0, "V_DRONE_003": 90.0}
+    assert clip_pick.smallest(areas, 2) == ["V_DRONE_002", "V_DRONE_003"]
