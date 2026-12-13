@@ -237,3 +237,24 @@ def test_a_zone_is_drawn_as_a_thin_grey_full_rectangle():
     out = drone_render.draw(frame, [drone_render.Zone(20, 60, 180, 180, "ZOOM")], (), "", style)
     side = out[120, 20]           # middle of the left side: a full rectangle, not brackets
     assert side[0] == side[1] == side[2] and side[0] > 100   # grey
+
+
+# --- demo switch: magnifier corner (shows what the zoom sees) ---------------------------
+
+def test_magnifier_shows_the_zoomed_piece_in_the_top_right_corner():
+    import numpy as np
+
+    from drone_zoom import Window
+    frame = np.zeros((400, 600, 3), dtype=np.uint8)
+    frame[100:120, 100:120] = 255                       # a white "drone" inside the window
+    out = drone_render.add_magnifier(frame, Window(60, 60, 160, 160), side=200)
+    inset = out[drone_render.HUD_HEIGHT + 10: drone_render.HUD_HEIGHT + 210, 390:590]
+    assert inset.shape[:2] == (200, 200)
+    assert inset[100, 100].tolist() == [255, 255, 255]  # centre of the window, enlarged 2x
+    assert frame.max() == 255 and frame[100:120, 100:120].min() == 255  # original untouched
+
+
+def test_no_window_means_no_magnifier():
+    import numpy as np
+    frame = np.zeros((400, 600, 3), dtype=np.uint8)
+    assert (drone_render.add_magnifier(frame, None, side=200) == frame).all()

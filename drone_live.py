@@ -53,6 +53,9 @@ CSV_FIELDS = ["frame", "state", "target_id", "tracks", "confirmed", "frames_lost
 BOX_FIELDS = ["frame", "track_id", "x1", "y1", "x2", "y2", "conf", "confirmed", "is_target"]
 
 
+MAGNIFIER_SHARE = 0.35  # magnifier side = this share of the picture's shorter side
+
+
 def settings_from_config(
     cfg: dict,
     show_ids: bool | None = None,
@@ -233,6 +236,9 @@ def run(
             hud = drone_render.hud_text(state, tracked_frames, fps_in,
                                         1 / float(np.median(times)))
             drawn = drone_render.draw(frame, shapes, trail, hud, style)
+            if cfg.get("magnifier", False) and len(windows) == 1:  # LOST: one zoom window
+                side = round(min(frame.shape[:2]) * MAGNIFIER_SHARE)
+                drawn = drone_render.add_magnifier(drawn, windows[0], side)
             scale = min(1.0, SAVE_MAX / max(drawn.shape[:2]))
             small = cv2.resize(drawn, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
             if writer is None:
@@ -269,6 +275,8 @@ def parse_args() -> argparse.Namespace:
                         help="another model file instead of the config's (e.g. stage 1)")
     parser.add_argument("--name", default=None, help="results folder name (default: file name)")
     parser.add_argument("--no-zoom", action="store_true", help="fix 3 off (before/after check)")
+    parser.add_argument("--magnifier", action="store_true",
+                        help="demo: show the zoomed piece enlarged in the top-right corner")
     parser.add_argument("--show-zoom", action="store_true",
                         help="debug: draw where the zoom looked (thin grey squares)")
     return parser.parse_args()
@@ -282,6 +290,8 @@ if __name__ == "__main__":
         "crosshair": True if args.crosshair else None,
         "show_trail": False if args.no_trail else None,
     }
+    if args.magnifier:
+        track_cfg = {**track_cfg, "magnifier": True}
     if args.show_zoom:
         track_cfg = {**track_cfg, "show_zoom": True}
     if args.no_zoom:
