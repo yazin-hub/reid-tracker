@@ -10,6 +10,8 @@ added to the normal detections unless they are the same drone twice (merge).
 Run:  .venv/bin/python -m pytest test_drone_zoom.py -q
 """
 
+from dataclasses import replace
+
 import pytest
 
 import drone_zoom as dz
@@ -117,3 +119,28 @@ def test_zoom_needed_only_when_the_target_is_lost_or_absent():
     assert dz.zoom_needed(TargetMemory(1, ((1.0, 1.0),), 2)) is True
     assert dz.zoom_needed(TargetMemory()) is True
     assert dz.zoom_needed(TargetMemory(1, ((1.0, 1.0),), 0)) is False
+
+
+# --- zoom only for TINY drones (user rule, after DUT: zoom hurt normal-size drones) ---------
+
+TINY = replace(ZOOM, tiny_px=40.0)
+
+
+def test_lost_big_drone_gets_no_zoom():
+    lost_big = TargetMemory(1, ((300.0, 250.0),), 2, size=60.0)
+    assert dz.plan_windows(lost_big, 7, W, H, LOST, TINY) == []
+
+
+def test_lost_tiny_drone_gets_zoom():
+    lost_tiny = TargetMemory(1, ((300.0, 250.0),), 2, size=20.0)
+    assert len(dz.plan_windows(lost_tiny, 7, W, H, LOST, TINY)) == 1
+
+
+def test_only_tiny_finds_from_the_zoom_are_kept():
+    finds = [det(0, 0, size=20), det(100, 100, size=181)]   # 181 px = the DUT video05 false find
+    assert dz.keep_tiny(finds, 40.0) == [det(0, 0, size=20)]
+
+
+def test_tiny_rule_off_keeps_everything():
+    finds = [det(0, 0, size=20), det(100, 100, size=181)]
+    assert dz.keep_tiny(finds, 0.0) == finds

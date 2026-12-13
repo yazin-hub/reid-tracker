@@ -108,3 +108,4 @@ track:
   size_ratio: 2.0         # fix 4: take a lost target back only between half and double its size
   single_max_lost: 10     # fix 5: until 10 lost frames, ONE fitting drone anywhere = ours
   zoom_hold: 30           # sticky zoom: keep zooming 30 frames (~1 s) once it was needed
+  zoom_tiny_px: 40        # zoom ONLY for tiny drones (< 40 px): on DUT (23-118 px) zoom added false finds
