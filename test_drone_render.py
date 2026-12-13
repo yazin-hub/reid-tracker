@@ -25,6 +25,7 @@ STYLE = drone_render.Style(
     trail_length=30,     # ~1 s of flight path at 30 FPS
     show_ids=False,      # debug switch: off = no track numbers on screen
     crosshair=False,     # switch: thin lines across the screen through the target
+    show_trail=True,     # switch: the fading flight-path line
 )
 VIDEO_FPS = 30.0
 
@@ -208,3 +209,12 @@ def test_crosshair_switch_draws_lines_across_the_screen():
         blue, green, red = (int(v) for v in pixel)
         return red > 150 and blue < 60 and green < 60
     assert reddish(with_lines[100, 5]) and not reddish(without[100, 5])
+
+
+def test_trail_switch_off_draws_no_trail():
+    frame = np.zeros((200, 400, 3), dtype=np.uint8)
+    trail = ((20.0, 150.0), (120.0, 150.0))  # a long line far from any box
+    off = drone_render.Style(**{**STYLE.__dict__, "show_trail": False})
+    with_trail = drone_render.draw(frame, [], trail, "STATE: LOCKED", STYLE)
+    without = drone_render.draw(frame, [], trail, "STATE: LOCKED", off)
+    assert with_trail[150, 70].sum() > 0 and without[150, 70].sum() == 0

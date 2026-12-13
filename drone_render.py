@@ -70,6 +70,7 @@ class Style:
     trail_length: int
     show_ids: bool       # debug switch: show ByteTrack numbers
     crosshair: bool      # switch: thin lines across the screen through the target
+    show_trail: bool     # switch: the fading flight-path line
 
 
 @dataclass(frozen=True)
@@ -193,8 +194,9 @@ def draw(
     """Paint trail, crosshair, shapes and the top bar on a COPY of the frame."""
     out = frame.copy()
     target = next((s for s in shapes if isinstance(s, Box) and s.is_target), None)
-    visible_trail = trail_outside(trail, target) if target else trail
-    _draw_trail(out, visible_trail, style.target_color)
+    if style.show_trail:
+        visible_trail = trail_outside(trail, target) if target else trail
+        _draw_trail(out, visible_trail, style.target_color)
     if style.crosshair and target is not None:
         _draw_crosshair(out, target)
     for shape in shapes:
