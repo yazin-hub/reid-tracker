@@ -440,3 +440,10 @@ def test_rivals_are_kept_after_a_reacquire():
     memory = lost_target(rivals=frozenset({7}))
     back = drone_track.follow(memory, [box_at(5, 110, 100, 15)], {5}, FIX45)
     assert (back.target_id, back.rivals) == (5, {7})
+
+
+def test_even_an_unconfirmed_box_seen_together_with_the_target_becomes_a_rival():
+    # The bird came back with a NEW number and was seen next to our drone for 2 frames:
+    # not confirmed yet, but one thing cannot be in two places -> a rival anyway.
+    tracks = [box_at(1, 100, 100, 15), box_at(15, 400, 100, 15)]
+    assert drone_track.follow(lost_target(0), tracks, {1}, FIX45).rivals == {15}
