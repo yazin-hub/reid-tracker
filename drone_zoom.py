@@ -9,6 +9,9 @@ WHERE TO LOOK (plan_windows), so it only costs time when needed
     LOCKED              -> nowhere extra
     target LOST         -> one window around the predicted spot, every frame
     no target at all    -> a rows x cols scan of the whole picture, every `scan_every` frames
+                           (only if `scan` is on; finding F 2026-12-15: ByteTrack drops a new
+                           box not seen again on the NEXT frame, so a drone only the scan sees
+                           never becomes a track -> the scan costs time and cannot lock)
 
 INPUTS / OUTPUTS
     plan_windows -> list of Window (pixel rectangles). The caller crops each window, runs the
@@ -43,6 +46,7 @@ class ZoomSettings:
     scan_every: int      # scan only every N frames (cost)
     dup_iou: float       # overlap above this = the same drone found twice
     tiny_px: float = 0.0  # zoom only for drones smaller than this (box side, px); 0 = always
+    scan: bool = True    # whole-picture scan with no target (finding F: gives no lock -> off)
 
     def __post_init__(self) -> None:
         if self.scan_every < 1 or self.window < 1 or self.scan_rows < 1 or self.scan_cols < 1:
@@ -130,6 +134,6 @@ def plan_windows(memory: TargetMemory, frame_idx: int, width: int, height: int,
         if zoom.tiny_px > 0 and memory.size is not None and memory.size >= zoom.tiny_px:
             return []  # a normal-size drone: the full picture sees it, zoom only adds noise
         return [zoom_window(predicted_center(memory, lost), zoom.window, width, height)]
-    if frame_idx % zoom.scan_every:
+    if not zoom.scan or frame_idx % zoom.scan_every:
         return []
     return scan_tiles(width, height, zoom.scan_rows, zoom.scan_cols, zoom.scan_overlap)
