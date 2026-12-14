@@ -355,12 +355,14 @@ def run_live(work: Callable[[drone_window.LiveLink], Path]) -> Path:
     """
     link = drone_window.LiveLink()
     result: list[Path] = []
-    errors: list[Exception] = []
+    errors: list[BaseException] = []
 
     def worker() -> None:
+        # BaseException, not Exception: SystemExit ("cannot open video") is not an
+        # Exception, and a thread drops it silently -> the main thread never saw why.
         try:
             result.append(work(link))
-        except Exception as error:  # noqa: BLE001 - raised again in the main thread below
+        except BaseException as error:  # noqa: BLE001 - raised again in the main thread below
             errors.append(error)
 
     thread = threading.Thread(target=worker, name="drone-worker", daemon=True)

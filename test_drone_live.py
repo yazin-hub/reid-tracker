@@ -173,6 +173,17 @@ def test_run_live_raises_a_worker_crash_in_the_main_thread(monkeypatch):
         drone_live.run_live(crash)
 
 
+def test_run_live_shows_the_real_message_when_the_video_cannot_open(monkeypatch):
+    # SystemExit is not an Exception: a thread drops it silently unless we catch it.
+    monkeypatch.setattr(drone_live.drone_window, "run_window", fake_window_loop)
+
+    def cannot_open(link):
+        raise SystemExit("cannot open missing.mp4")
+
+    with pytest.raises(SystemExit, match="cannot open missing.mp4"):
+        drone_live.run_live(cannot_open)
+
+
 # --- pick the chip: Apple (mps), NVIDIA (cuda), else plain CPU -----------------
 
 
