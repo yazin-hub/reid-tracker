@@ -245,3 +245,14 @@ data / train / eval job files.
   FPS. Runs without a window are unchanged, so all D6 accuracy numbers stand. Tested on
   multi-drones.mp4 (small drones) and a watermarked Getty preview of 5 hexacopters (private
   test only, never published).
+- **D7 replay tuning (drone_replay.py), single_max_lost 10 -> 60:** "62-70%" on DUT video09/07 was
+  counted over ALL frames; per drone frame they were 99.9% / 94.9%. video09's "wrong" frames = the
+  drone half out at the top edge, labelled "no drone" (labelling rule, not tracking). video07 missed
+  93 frames because a drone returning at a new spot after 37 lost frames was ignored until the
+  60-frame give-up. Replay (re-run only the rules on saved boxes; identical to real runs on
+  4980/4980 frames) compared settings on 16 tuning clips (Anti-UAV val + odd DUT): give-up 30 hurt
+  the bird clip; single_max_lost 30 = +0.4 pt, never worse; 60 = 93.3% -> 94.1%, 139 fewer missed,
+  +8 bad frames on one night clip, bird unchanged. Chosen: 60. Tested once on 10 unseen even DUT
+  clips: 96.4% -> 96.4% (no change, the case never occurs there). Real run on video07 = replay
+  prediction (97.1%). Limit: a different drone entering alone while ours is lost is taken as ours
+  (no appearance check; next step = drone re-ID embedding, like the face part).
