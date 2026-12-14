@@ -92,6 +92,19 @@ def test_without_target_scan_only_every_few_frames(frame, expected):
     assert len(dz.plan_windows(TargetMemory(), frame, W, H, LOST, ZOOM)) == expected
 
 
+NO_SCAN = replace(ZOOM, scan=False)
+
+
+def test_scan_switched_off_gives_no_windows_without_target():
+    # Finding F: a box seen only every scan_every-th frame is dropped by ByteTrack -> no gain
+    assert dz.plan_windows(TargetMemory(), 10, W, H, LOST, NO_SCAN) == []
+
+
+def test_scan_switched_off_keeps_the_lost_target_window():
+    lost = TargetMemory(1, ((300.0, 250.0),), 2)
+    assert dz.plan_windows(lost, 7, W, H, LOST, NO_SCAN) == [dz.Window(220, 170, 380, 330)]
+
+
 def test_bad_settings_are_a_clear_error():
     with pytest.raises(ValueError, match="scan_every"):
         dz.ZoomSettings(window=160, scan_rows=2, scan_cols=2, scan_overlap=0.1,

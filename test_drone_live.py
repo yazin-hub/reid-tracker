@@ -94,6 +94,11 @@ def test_zoom_settings_come_from_the_config():
     assert (z.window, z.scan_every, z.dup_iou) == (256, 5, 0.3)
 
 
+def test_zoom_scan_is_on_unless_the_config_turns_it_off():
+    assert drone_live.zoom_from_config(ZOOM_CFG).scan is True
+    assert drone_live.zoom_from_config({**ZOOM_CFG, "zoom_scan": False}).scan is False
+
+
 def test_zoom_switched_off_gives_none():
     assert drone_live.zoom_from_config({**ZOOM_CFG, "zoom": False}) is None
 

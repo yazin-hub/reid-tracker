@@ -83,6 +83,13 @@ def test_track_seen_only_once_dies_on_one_missed_frame():
     assert result[-1] == [1]  # ID 0 was used up by the track that died
 
 
+def test_new_box_seen_only_every_5th_frame_is_never_returned():
+    # Drone finding F: the no-target zoom scan looked every 5th frame -> a drone only the
+    # zoom sees never becomes a track (so it can never be locked). Hence zoom_scan: false.
+    frames = [[]] + ([[face(300)]] + [[]] * 4) * 10
+    assert all(seen == [] for seen in feed(make_tracker(), frames))
+
+
 def test_track_seen_twice_survives_one_missed_frame():
     frames = [[]] * 3 + [[face(300)]] * 2 + [[]] + [[face(300)]] * 3
     result = feed(make_tracker(), frames)

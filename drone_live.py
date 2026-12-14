@@ -185,6 +185,7 @@ def zoom_from_config(cfg: dict) -> drone_zoom.ZoomSettings | None:
         scan_cols=int(cfg["zoom_scan_cols"]), scan_overlap=float(cfg["zoom_scan_overlap"]),
         scan_every=int(cfg["zoom_scan_every"]), dup_iou=float(cfg["zoom_dup_iou"]),
         tiny_px=float(cfg.get("zoom_tiny_px", 0.0)),
+        scan=bool(cfg.get("zoom_scan", True)),
     )
 
 
@@ -419,6 +420,8 @@ def parse_args() -> argparse.Namespace:
                         help="another model file instead of the config's (e.g. stage 1)")
     parser.add_argument("--name", default=None, help="results folder name (default: file name)")
     parser.add_argument("--no-zoom", action="store_true", help="fix 3 off (before/after check)")
+    parser.add_argument("--no-zoom-scan", action="store_true",
+                        help="whole-picture zoom scan off, lost-target zoom kept (finding F)")
     parser.add_argument("--magnifier", action="store_true",
                         help="demo: show the zoomed piece enlarged in the top-right corner")
     parser.add_argument("--show-zoom", action="store_true",
@@ -442,6 +445,8 @@ if __name__ == "__main__":
         track_cfg = {**track_cfg, "show_zoom": True}
     if args.no_zoom:
         track_cfg = {**track_cfg, "zoom": False}
+    if args.no_zoom_scan:
+        track_cfg = {**track_cfg, "zoom_scan": False}
     if args.window:
         run_live(lambda link: run(args.video, track_cfg, switches, args.max_frames,
                                   args.weights, args.name, link))
