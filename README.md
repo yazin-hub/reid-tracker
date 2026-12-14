@@ -232,3 +232,16 @@ data / train / eval job files.
   B's gallery), click A again (0.94-0.97). A new click always starts an empty gallery; keeping the
   old gallery when the same person is re-clicked is future work, not needed for the demo.
   Planned after module 10: a simple Streamlit/Gradio page (pick clip or webcam, settings, results).
+- **D6.6 drone live window (drone_window.py, `drone_live.py --window`):** click a drone to follow
+  it, space = pause, q = quit; a camera number instead of a file = live feed. Three bugs found by
+  using it and fixed with evidence: (1) macOS OpenCV repeats "button down" while the mouse moves,
+  so drones locked with no click -> a click = press + release within 10 px; (2) small drones
+  vanish for a frame or get a new ByteTrack number, so clicks missed -> the click is judged on the
+  picture the user SAW, kept up to 10 frames, nearest drone wins, any detected box counts (the
+  click is the confirmation), margin 20 -> 40 px; (3) clicks arrived seconds late while playing:
+  measured max 1 mouse event per frame (OpenCV handles ~1 event per waitKey call) -> the detector
+  runs in a worker thread and the window loops on the main thread (LiveLink = lock-protected
+  mailbox); after: 787 events handled (was 168), 14 of 14 clicks locked on the next frame, same
+  FPS. Runs without a window are unchanged, so all D6 accuracy numbers stand. Tested on
+  multi-drones.mp4 (small drones) and a watermarked Getty preview of 5 hexacopters (private
+  test only, never published).
