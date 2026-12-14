@@ -84,6 +84,14 @@ class LostSettings:
     single_max_lost: int = 0  # fix 5: until this many lost frames, ONE fitting drone anywhere
     #                           on screen is taken back (camera jump); 0 = off
 
+    def __post_init__(self) -> None:
+        if self.size_ratio != 0 and self.size_ratio < 1:
+            raise ValueError(f"size_ratio must be 0 (off) or at least 1, got {self.size_ratio}")
+        if self.speed_decay_frames <= 0:
+            raise ValueError(f"speed_decay_frames must be above 0, got {self.speed_decay_frames}")
+        if self.max_lost_frames < 0:
+            raise ValueError(f"max_lost_frames must be 0 or more, got {self.max_lost_frames}")
+
 
 class State(Enum):
     """What the screen says about the target. The value is the text shown."""
@@ -375,6 +383,11 @@ class ConfirmSettings:
     need: int            # M: sightings needed ...
     window: int          # N: ... in this many recent frames
     click_margin: float  # px around a drone box that still counts as a click on it
+
+    def __post_init__(self) -> None:
+        if not 1 <= self.need <= self.window:
+            raise ValueError(
+                f"confirm_need must be 1..confirm_window, got {self.need} of {self.window}")
 
 
 @dataclass(frozen=True)
