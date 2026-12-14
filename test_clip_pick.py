@@ -140,3 +140,8 @@ def test_dut_all_zero_line_means_no_drone():
 def test_dut_broken_line_is_a_clear_error():
     with pytest.raises(ValueError, match="line 2"):
         clip_pick.label_from_dut("1 2 3 4\n1 2 3\n")
+
+
+def test_frame_files_sort_by_number_not_by_letters():
+    names = ["10.jpg", "2.jpg", "1.jpg"]
+    assert sorted(names, key=clip_pick.frame_order) == ["1.jpg", "2.jpg", "10.jpg"]

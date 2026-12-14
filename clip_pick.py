@@ -22,6 +22,7 @@ WHAT TO CHECK IF IT BREAKS
 """
 
 import math
+import re
 from dataclasses import dataclass
 from statistics import median
 
@@ -123,6 +124,11 @@ def label_from_boxes(boxes: list[tuple[float, float, float, float] | None]) -> d
 def smallest(areas: dict[str, float], count: int) -> list[str]:
     """Names of the `count` clips with the smallest median drone box."""
     return sorted(areas, key=lambda name: areas[name])[:count]
+
+
+def frame_order(name: str) -> tuple:
+    """Sort key: numbers in a file name count as numbers, so 2.jpg comes before 10.jpg."""
+    return tuple(int(p) if p.isdigit() else p for p in re.split(r"(\d+)", str(name)))
 
 
 def label_from_dut(text: str) -> dict:
