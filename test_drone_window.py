@@ -218,3 +218,16 @@ def test_q_stops_the_worker(monkeypatch):
     drone_window.run_window(link, alive_for(calls, 100))
     assert link.stopped is True
     assert len(calls) == 2
+
+
+# --- a click belongs to the picture that was ON SCREEN, not the newest one ------
+
+
+def test_a_click_remembers_the_picture_that_was_on_screen():
+    link = drone_window.LiveLink()
+    link.publish("picture A", "boxes A")
+    link.newest()                          # the window shows A
+    link.publish("picture B", "boxes B")   # the worker is already ahead
+    link.add_click((5.0, 6.0))             # the user clicked what they saw: A
+    assert link.take_click() == (5.0, 6.0)
+    assert link.clicked_on() == "boxes A"

@@ -154,7 +154,7 @@ if __name__ == "__main__":
     replayed = replay(saved, count, cfg)
     suffix = "-".join(s.replace("=", "") for s in args.set) or "same"
     out_dir = REPLAY_RESULTS / f"20-replay-{date.today()}" / (
-        args.name or f"{args.folder.name}-{suffix}")
+        drone_live.check_name(args.name or f"{args.folder.name}-{suffix}"))
     save(out_dir, saved, replayed, cfg)
     if args.video is not None:
         draw_video(args.video, out_dir / "tracked.mp4", saved, replayed, cfg)
