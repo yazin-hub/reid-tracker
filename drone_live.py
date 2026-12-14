@@ -38,6 +38,7 @@ import threading
 import time
 from collections.abc import Callable
 from datetime import date
+from functools import cache
 from pathlib import Path
 
 import cv2
@@ -146,10 +147,26 @@ def to_detections(xyxy: np.ndarray, conf: np.ndarray) -> list[proposer.Detection
     ]
 
 
+def pick_device(has_mps: bool, has_cuda: bool) -> str:
+    """Which chip the detector runs on: Apple (mps), else NVIDIA (cuda), else cpu."""
+    if has_mps:
+        return "mps"
+    return "cuda" if has_cuda else "cpu"
+
+
+@cache
+def this_computer_device() -> str:
+    """pick_device for the computer we are on (asked once, then remembered)."""
+    import torch  # heavy: loaded only when the detector really runs
+
+    return pick_device(torch.backends.mps.is_available(), torch.cuda.is_available())
+
+
 def detect(model: object, frame: np.ndarray, cfg: dict) -> list[proposer.Detection]:
     """Run the YOLO detector on one frame (full resolution in, boxes in frame pixels)."""
     results = model.predict(  # type: ignore[attr-defined]
-        frame, imgsz=int(cfg["imgsz"]), conf=float(cfg["det_conf"]), device="mps", verbose=False
+        frame, imgsz=int(cfg["imgsz"]), conf=float(cfg["det_conf"]),
+        device=this_computer_device(), verbose=False,
     )
     boxes = results[0].boxes
     if boxes is None:

@@ -171,3 +171,18 @@ def test_run_live_raises_a_worker_crash_in_the_main_thread(monkeypatch):
 
     with pytest.raises(ValueError, match="detector broke"):
         drone_live.run_live(crash)
+
+
+# --- pick the chip: Apple (mps), NVIDIA (cuda), else plain CPU -----------------
+
+
+@pytest.mark.parametrize(
+    ("has_mps", "has_cuda", "expected"),
+    [
+        (True, False, "mps"),     # Mac with Apple chip
+        (False, True, "cuda"),    # Windows / Linux with NVIDIA card
+        (False, False, "cpu"),    # no graphics chip
+    ],
+)
+def test_pick_device_uses_the_chip_the_computer_has(has_mps, has_cuda, expected):
+    assert drone_live.pick_device(has_mps=has_mps, has_cuda=has_cuda) == expected
