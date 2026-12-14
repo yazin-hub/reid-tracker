@@ -232,7 +232,7 @@ def dut_to_videos_remote() -> dict:
                for n in zf.namelist() if n.endswith("_gt.txt")}
     report = {}
     for folder in sorted(p for p in tmp.rglob("video*") if p.is_dir()):
-        frames = sorted(folder.glob("*.jpg"))
+        frames = sorted(folder.glob("*.jpg"), key=lambda p: clip_pick.frame_order(p.name))
         first = cv2.imread(str(frames[0]))
         scale = min(1.0, 1280 / first.shape[1])
         size = (round(first.shape[1] * scale), round(first.shape[0] * scale))
