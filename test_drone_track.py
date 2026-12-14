@@ -442,6 +442,38 @@ def test_rivals_are_kept_after_a_reacquire():
     assert (back.target_id, back.rivals) == (5, {7})
 
 
+def test_reacquire_frame_records_drones_seen_together_as_rivals():
+    # Finding D: the frame we find our drone again is a "seen together" frame too.
+    memory = lost_target(rivals=frozenset({7}))
+    tracks = [box_at(5, 110, 100, 15), box_at(8, 400, 100, 15)]
+    back = drone_track.follow(memory, tracks, {5, 8}, FIX45)
+    assert (back.target_id, back.rivals) == (5, {7, 8})
+
+
+def test_lock_frame_records_other_confirmed_drones_as_rivals():
+    # Finding D: two drones confirmed together; we lock the more confident one. If ours is
+    # missed on the very next frame, fix 5 must NOT jump to the other one.
+    ours, other = box_at(1, 100, 100, 15), box_at(2, 400, 100, 15)
+    tracking = drone_track.Tracking()
+    for _ in range(NEED):
+        tracking = drone_track.step(tracking, [ours, replace(other, conf=0.5)], None,
+                                    CONFIRM, FIX45)
+    assert tracking.memory.target_id == 1 and tracking.memory.rivals == {2}
+    tracking = drone_track.step(tracking, [replace(other, conf=0.5)], None, CONFIRM, FIX45)
+    assert tracking.memory.target_id == 1   # still ours (LOST), not the other drone
+
+
+def test_lock_frame_does_not_mark_unconfirmed_boxes_as_rivals():
+    # The reverted 2026-12-14 change: unconfirmed boxes (e.g. a 2nd ID on our own drone)
+    # must stay possible targets.
+    ours, fresh = box_at(1, 100, 100, 15), box_at(9, 400, 100, 15)
+    tracking = drone_track.Tracking()
+    for _ in range(NEED - 1):
+        tracking = drone_track.step(tracking, [ours], None, CONFIRM, FIX45)
+    tracking = drone_track.step(tracking, [ours, fresh], None, CONFIRM, FIX45)
+    assert tracking.memory.target_id == 1 and tracking.memory.rivals == frozenset()
+
+
 # --- size = middle value of recent boxes, so one glitchy box cannot fool the size check ---
 
 def test_one_glitchy_big_box_does_not_change_the_remembered_size():

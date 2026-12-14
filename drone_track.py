@@ -282,7 +282,7 @@ def follow(
         seen = None  # our number jumped onto a much bigger/smaller thing: not our drone
     if seen is not None:
         recent = (*memory.centers, center_of(seen))[-settings.speed_window:]
-        together = {t.track_id for t in tracks if t.track_id in confirmed} - {seen.track_id}
+        together = _seen_with(seen, tracks, confirmed)
         sizes = (*memory.sizes, size_of(seen))[-settings.speed_window:]
         return replace(
             memory, centers=recent, frames_lost=0,
@@ -299,10 +299,20 @@ def follow(
         return lost
     # Found again (maybe with a new ID). Start the speed fresh: the old centers
     # are from before the gap, so they would give a wrong per-frame speed.
+    # This frame is also a "seen together" frame: record the other confirmed drones (finding D).
     return TargetMemory(
         found.track_id, (center_of(found),), 0, _since_return(lost, settings),
-        size=size_of(found), sizes=(size_of(found),), rivals=lost.rivals,
+        size=size_of(found), sizes=(size_of(found),),
+        rivals=lost.rivals | _seen_with(found, tracks, confirmed),
     )
+
+
+def _seen_with(target: tracker.Track, tracks: list[tracker.Track],
+               confirmed: set[int]) -> frozenset[int]:
+    """Other CONFIRMED drones in this frame = different objects (rivals). Unconfirmed boxes
+    are not counted: ByteTrack sometimes gives our own drone a 2nd ID for a moment (the
+    "any box is a rival" change was reverted 2026-12-14 for that reason)."""
+    return frozenset(t.track_id for t in tracks if t.track_id in confirmed) - {target.track_id}
 
 
 def size_of(track: tracker.Track) -> float:
@@ -417,14 +427,16 @@ def step(
         wanted = choose_target(memory.target_id, tracks, confirmed)
     new_lock = wanted != memory.target_id
     if new_lock:
-        memory = _start_memory(wanted, tracks)
+        memory = _start_memory(wanted, tracks, confirmed)
     return Tracking(history, frozenset(confirmed), memory, new_lock)
 
 
-def _start_memory(target_id: int | None, tracks: list[tracker.Track]) -> TargetMemory:
-    """Fresh memory for a newly locked target: only its current center."""
+def _start_memory(target_id: int | None, tracks: list[tracker.Track],
+                  confirmed: set[int]) -> TargetMemory:
+    """Fresh memory for a newly locked target: its current center, and the other confirmed
+    drones seen with it on this lock frame as rivals (finding D)."""
     seen = next((t for t in tracks if t.track_id == target_id), None)
     if target_id is None or seen is None:
         return TargetMemory()
     return TargetMemory(target_id, (center_of(seen),), size=size_of(seen),
-                        sizes=(size_of(seen),))
+                        sizes=(size_of(seen),), rivals=_seen_with(seen, tracks, confirmed))
