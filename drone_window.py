@@ -22,6 +22,7 @@ WHAT TO CHECK IF IT BREAKS
 
 import threading
 from collections.abc import Callable
+from typing import Any
 
 import cv2
 import numpy as np
@@ -97,13 +98,22 @@ class LiveLink:
         self._changed = threading.Condition()  # a lock that can also wake a waiting thread
         self._picture: object | None = None
         self._click: tuple[float, float] | None = None
+        self._info: object | None = None     # belongs to the newest published picture
+        self._on_screen: object | None = None  # ... to the picture the window shows
+        self._clicked: object | None = None    # ... to the picture that was clicked
         self.paused = False
         self.stopped = False
 
     # worker side ----------------------------------------------------------------------
-    def publish(self, picture: object) -> None:
+    def publish(self, picture: object, info: object | None = None) -> None:
+        """info: whatever the worker needs back if this picture is clicked (its boxes)."""
         with self._changed:
-            self._picture = picture
+            self._picture, self._info = picture, info
+
+    def clicked_on(self) -> Any:
+        """The info of the picture that was on screen for the last click."""
+        with self._changed:
+            return self._clicked
 
     def take_click(self) -> tuple[float, float] | None:
         with self._changed:
@@ -121,11 +131,13 @@ class LiveLink:
     def newest(self) -> object | None:
         with self._changed:
             picture, self._picture = self._picture, None
+            if picture is not None:
+                self._on_screen = self._info
             return picture
 
     def add_click(self, click: tuple[float, float]) -> None:
         with self._changed:
-            self._click = click
+            self._click, self._clicked = click, self._on_screen
             self._changed.notify_all()
 
     def toggle_pause(self) -> None:

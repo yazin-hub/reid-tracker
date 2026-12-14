@@ -270,3 +270,35 @@ def test_run_keeps_the_csv_rows_when_it_crashes_midway(monkeypatch, tmp_path):
 )
 def test_recent_fps(times, expected):
     assert drone_live.recent_fps(times) == pytest.approx(expected)
+
+
+# --- camera after a pause, and a safe results folder name ----------------------
+
+
+class FakeCamera:
+    def __init__(self):
+        self.grabbed = 0
+
+    def grab(self):
+        self.grabbed += 1
+        return True
+
+
+@pytest.mark.parametrize(
+    ("source", "was_paused", "thrown_away"),
+    [("0", True, drone_live.CAMERA_STALE_FRAMES), ("0", False, 0), ("clip.mp4", True, 0)],
+)
+def test_old_camera_frames_are_thrown_away_after_a_pause(source, was_paused, thrown_away):
+    camera = FakeCamera()
+    drone_live.drop_stale_frames(camera, Path(source), was_paused)
+    assert camera.grabbed == thrown_away
+
+
+@pytest.mark.parametrize("bad", ["../x", "a/b", "..", "/tmp/x"])
+def test_results_name_cannot_leave_the_results_folder(bad):
+    with pytest.raises(ValueError, match="name"):
+        drone_live.check_name(bad)
+
+
+def test_results_name_accepts_a_plain_name():
+    assert drone_live.check_name("clip7-zoom") == "clip7-zoom"

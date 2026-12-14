@@ -56,6 +56,7 @@ CONFIG_PATH = Path(__file__).parent / "drone_config.yaml"
 RESULTS = Path.home() / "Desktop/omokai/drone/experiments/drone-results"
 SAVE_MAX = 1280      # longest side of the saved video (disk space)
 FPS_FRAMES = 30      # the speed on screen = the last 30 frames
+CAMERA_STALE_FRAMES = 5  # old frames a camera keeps waiting while we are paused
 DRONE_CLASS = 0      # the fine-tuned model has one class: drone
 CSV_FIELDS = ["frame", "state", "target_id", "tracks", "confirmed", "frames_lost"]
 BOX_FIELDS = ["frame", "track_id", "x1", "y1", "x2", "y2", "conf", "confirmed", "is_target"]
@@ -236,6 +237,20 @@ def write_csvs(out_dir: Path, rows: list, boxes: list) -> None:
         csv.writer(f).writerows([BOX_FIELDS, *boxes])
 
 
+def drop_stale_frames(cap: cv2.VideoCapture, video: Path, was_paused: bool) -> None:
+    """A camera keeps a few old frames while we pause; skip them. Video files keep all."""
+    if was_paused and str(video).isdigit():
+        for _ in range(CAMERA_STALE_FRAMES):
+            cap.grab()
+
+
+def check_name(name: str) -> str:
+    """A results folder name must stay inside the results folder."""
+    if name in ("", ".", "..") or Path(name).name != name:
+        raise ValueError(f"--name must be a plain folder name, got {name!r}")
+    return name
+
+
 def run(
     video: Path,
     cfg: dict,
@@ -266,7 +281,8 @@ def run(
         asso_func=str(cfg["bytetrack_match"]),
         centroid_max_distance=float(cfg["bytetrack_max_distance"]),
     )
-    out_dir = RESULTS / f"19-tracking-{date.today()}" / (name or (f"camera-{video}" if str(video).isdigit() else video.stem))
+    default = f"camera-{video}" if str(video).isdigit() else video.stem
+    out_dir = RESULTS / f"19-tracking-{date.today()}" / check_name(name or default)
     if weights is not None:
         out_dir = out_dir / weights.stem
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -281,8 +297,6 @@ def run(
     writer, rows, boxes, times = None, [], [], []
     frame_idx, tracked_frames, hold_left = 0, 0, 0
     click_hold = int(cfg.get("click_hold_frames", 10))
-    shown: list[tracker.Track] = []   # the boxes on the picture the user is looking at
-    shown_confirmed: set[int] = set()
     pending: drone_track.PendingClick | None = None
     try:
         while max_frames is None or frame_idx < max_frames:
@@ -290,9 +304,10 @@ def run(
             if not ok:
                 break
             click = None if link is None else link.take_click()
-            if click is not None:  # judged on the picture the user SAW (not the next one)
+            if link is not None and click is not None:  # judged on the picture the user SAW (not the next one)
+                seen_idx, shown, shown_confirmed = link.clicked_on() or (0, [], set())
                 pending = drone_track.aim_click(shown, click, confirm.click_margin, click_hold)
-                print(click_report(frame_idx - 1, click, shown, shown_confirmed,
+                print(click_report(seen_idx, click, shown, shown_confirmed,
                                    tracking.memory.target_id,
                                    None if pending is None else pending.track_id), flush=True)
             start = time.perf_counter()
@@ -311,8 +326,6 @@ def run(
             if point is not None:
                 print(f"frame {frame_idx}: now following #{tracking.memory.target_id}",
                       flush=True)
-            shown, shown_confirmed = tracks, set(tracking.confirmed)
-
             trail = drone_render.update_trail(trail, tracking.memory, tracking.new_lock,
                                               style.trail_length)
             state = drone_track.track_state(tracking.memory, tracking.history, lost)
@@ -345,9 +358,11 @@ def run(
                          len(tracking.confirmed), tracking.memory.frames_lost])
             frame_idx += 1
             if link is not None:
-                link.publish(drawn)
+                link.publish(drawn, (frame_idx - 1, tracks, set(tracking.confirmed)))
+                was_paused = link.paused
                 if not link.wait_for_go():
                     break
+                drop_stale_frames(cap, video, was_paused)
     finally:
         cap.release()
         if writer is not None:
