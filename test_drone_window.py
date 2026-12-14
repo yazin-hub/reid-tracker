@@ -1,5 +1,8 @@
 """Tests for drone_window.py: the live window's click and key handling (no real window needed)."""
 
+import threading
+import time
+
 import cv2
 import numpy as np
 import pytest
@@ -98,59 +101,120 @@ def test_keys(key, action):
     assert drone_window.key_action(key) == action
 
 
-# --- LiveWindow: playing vs paused (OpenCV replaced by fakes, no real window) ---------------
+# --- LiveLink: the mailbox between the worker thread and the window (main thread) -------------
 
 
-def fake_window(monkeypatch, keys, clicks_at=None):
-    """A LiveWindow fed with scripted key presses; clicks_at = {wait number: (x, y)}."""
+def test_newest_picture_is_handed_out_once():
+    link = drone_window.LiveLink()
+    link.publish("picture 1")
+    link.publish("picture 2")          # the window was busy: only the newest matters
+    assert link.newest() == "picture 2"
+    assert link.newest() is None
+
+
+def test_click_goes_from_window_to_worker_once():
+    link = drone_window.LiveLink()
+    link.add_click((200.0, 100.0))
+    assert link.take_click() == (200.0, 100.0)
+    assert link.take_click() is None
+
+
+def test_playing_worker_goes_on_at_once():
+    link = drone_window.LiveLink()
+    assert link.wait_for_go() is True
+
+
+def test_paused_worker_waits_until_play():
+    link = drone_window.LiveLink()
+    link.toggle_pause()
+    threading.Timer(0.05, link.toggle_pause).start()
+    started = time.perf_counter()
+    assert link.wait_for_go() is True
+    assert time.perf_counter() - started >= 0.04
+
+
+def test_click_while_paused_lets_one_frame_through_and_stays_paused():
+    link = drone_window.LiveLink()
+    link.toggle_pause()
+    threading.Timer(0.05, lambda: link.add_click((1.0, 2.0))).start()
+    assert link.wait_for_go() is True
+    assert link.paused is True
+
+
+def test_quit_wakes_a_paused_worker_and_says_stop():
+    link = drone_window.LiveLink()
+    link.toggle_pause()
+    threading.Timer(0.05, link.stop).start()
+    assert link.wait_for_go() is False
+
+
+# --- run_window: the main thread keeps handling events while the worker is busy ----------
+
+
+def fake_cv2(monkeypatch, keys, clicks_at=None):
+    """Script waitKey: keys[i] is returned by the i-th call; clicks_at = {call number: (x, y)}."""
     clicks_at = clicks_at or {}
-    waits = []
-    for name in ("namedWindow", "setMouseCallback", "imshow", "destroyAllWindows"):
+    shown, calls = [], []
+    holder = {}
+    for name in ("namedWindow", "destroyAllWindows"):
         monkeypatch.setattr(cv2, name, lambda *args: None)
-    window = drone_window.LiveWindow()
+    monkeypatch.setattr(cv2, "setMouseCallback", lambda _name, fn: holder.update(fn=fn))
+    monkeypatch.setattr(cv2, "imshow", lambda _name, image: shown.append(image.shape))
 
     def wait_key(_delay):
-        number = len(waits)
-        waits.append(number)
+        number = len(calls)
+        calls.append(number)
         if number in clicks_at:
-            press_release(window.clicks, *clicks_at[number])
-        return keys[number] if number < len(keys) else ord("q")
+            x, y = clicks_at[number]
+            holder["fn"](cv2.EVENT_LBUTTONDOWN, x, y, 0, None)
+            holder["fn"](cv2.EVENT_LBUTTONUP, x, y, 0, None)
+        return keys[number] if number < len(keys) else -1
 
     monkeypatch.setattr(cv2, "waitKey", wait_key)
-    return window, waits
+    return shown, calls
 
 
 PICTURE = np.zeros((1600, 2560, 3), np.uint8)  # shrunk by 0.5 in the window
 
 
-def test_playing_goes_on_to_the_next_frame_by_itself(monkeypatch):
-    window, waits = fake_window(monkeypatch, keys=[-1])
-    assert window.show(PICTURE) is True
-    assert len(waits) == 1
+def alive_for(calls, n):
+    return lambda: len(calls) < n
 
 
-def test_click_while_playing_is_given_in_full_frame_pixels(monkeypatch):
-    window, _ = fake_window(monkeypatch, keys=[-1], clicks_at={0: (100, 50)})
-    window.show(PICTURE)
-    assert window.take_click() == (200.0, 100.0)
+def test_window_shows_the_newest_picture_shrunk(monkeypatch):
+    shown, calls = fake_cv2(monkeypatch, keys=[])
+    link = drone_window.LiveLink()
+    link.publish(PICTURE)
+    drone_window.run_window(link, alive_for(calls, 3))
+    assert shown == [(800, 1280, 3)]
 
 
-def test_space_pauses_until_space_is_pressed_again(monkeypatch):
-    window, waits = fake_window(monkeypatch, keys=[ord(" "), -1, -1, ord(" ")])
-    assert window.show(PICTURE) is True
-    assert len(waits) == 4
+def test_window_passes_a_click_in_full_frame_pixels(monkeypatch):
+    _, calls = fake_cv2(monkeypatch, keys=[], clicks_at={1: (100, 50)})
+    link = drone_window.LiveLink()
+    link.publish(PICTURE)
+    drone_window.run_window(link, alive_for(calls, 3))
+    assert link.take_click() == (200.0, 100.0)
 
 
-def test_click_while_paused_takes_effect_and_stays_paused(monkeypatch):
-    window, waits = fake_window(
-        monkeypatch, keys=[ord(" "), -1, -1, -1, ord(" ")], clicks_at={2: (100, 50)}
-    )
-    assert window.show(PICTURE) is True     # the click lets exactly one frame through
-    assert window.take_click() == (200.0, 100.0)
-    assert window.show(PICTURE) is True     # still paused: this waits for the next key
-    assert len(waits) == 5
+def test_window_handles_many_events_while_the_worker_is_busy(monkeypatch):
+    # The worker publishes nothing new (busy detecting); the window still gets every click.
+    _, calls = fake_cv2(monkeypatch, keys=[], clicks_at={i: (i, i) for i in range(10)})
+    link = drone_window.LiveLink()
+    events = drone_window.run_window(link, alive_for(calls, 10))
+    assert events == 20  # 10 presses + 10 releases, none waiting for a frame
 
 
-def test_q_quits_even_while_paused(monkeypatch):
-    window, _ = fake_window(monkeypatch, keys=[ord(" "), ord("q")])
-    assert window.show(PICTURE) is False
+def test_space_toggles_pause_in_the_link(monkeypatch):
+    _, calls = fake_cv2(monkeypatch, keys=[ord(" ")])
+    link = drone_window.LiveLink()
+    drone_window.run_window(link, alive_for(calls, 2))
+    assert link.paused is True
+
+
+def test_q_stops_the_worker(monkeypatch):
+    _, calls = fake_cv2(monkeypatch, keys=[-1, ord("q")])
+    link = drone_window.LiveLink()
+    drone_window.run_window(link, alive_for(calls, 100))
+    assert link.stopped is True
+    assert len(calls) == 2
