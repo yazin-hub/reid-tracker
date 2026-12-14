@@ -34,6 +34,7 @@ WHAT TO CHECK IF IT BREAKS
 
 import argparse
 import csv
+import threading
 import time
 from collections.abc import Callable
 from datetime import date
@@ -210,7 +211,7 @@ def run(
     max_frames: int | None,
     weights: Path | None = None,
     name: str | None = None,
-    show_window: bool = False,
+    link: drone_window.LiveLink | None = None,
 ) -> Path:
     """switches: show_ids / crosshair / show_trail (None = use the config).
 
@@ -218,7 +219,8 @@ def run(
     sub-folder named after it, so runs never overwrite each other.
     name: results folder name (default: the video's file name; Anti-UAV clips are all
     called visible.mp4, so they pass their clip name).
-    show_window: show the video while it runs and follow the drone the user clicks.
+    link: set when a window is shown (run_live): this loop then runs in a worker thread,
+    publishes each drawn picture, takes clicks from it and waits while paused.
     """
     from ultralytics import YOLO  # heavy import: only when a video is really run
 
@@ -246,18 +248,16 @@ def run(
     trail: tuple[drone_track.Point, ...] = ()
     writer, rows, boxes, times = None, [], [], []
     frame_idx, tracked_frames, hold_left = 0, 0, 0
-    window = drone_window.LiveWindow() if show_window else None
     click_hold = int(cfg.get("click_hold_frames", 10))
     shown: list[tracker.Track] = []   # the boxes on the picture the user is looking at
     shown_confirmed: set[int] = set()
     pending: drone_track.PendingClick | None = None
-    mouse_log: list[int] = []  # mouse events handled per PLAYING frame (debug)
     try:
         while max_frames is None or frame_idx < max_frames:
             ok, frame = cap.read()
             if not ok:
                 break
-            click = None if window is None else window.take_click()
+            click = None if link is None else link.take_click()
             if click is not None:  # judged on the picture the user SAW (not the next one)
                 pending = drone_track.aim_click(shown, click, confirm.click_margin, click_hold)
                 print(click_report(frame_idx - 1, click, shown, shown_confirmed,
@@ -312,14 +312,11 @@ def run(
             rows.append([frame_idx, state.value, tracking.memory.target_id, len(tracks),
                          len(tracking.confirmed), tracking.memory.frames_lost])
             frame_idx += 1
-            events_before = 0 if window is None else window.clicks.events
-            if window is not None and not window.show(drawn):
-                break
-            if window is not None and not window.paused:
-                mouse_log.append(window.clicks.events - events_before)
+            if link is not None:
+                link.publish(drawn)
+                if not link.wait_for_go():
+                    break
     finally:
-        if window is not None:
-            window.close()
         cap.release()
         if writer is not None:
             writer.release()
@@ -328,13 +325,37 @@ def run(
         csv.writer(f).writerows([CSV_FIELDS, *rows])
     with open(out_dir / "boxes.csv", "w", newline="") as f:
         csv.writer(f).writerows([BOX_FIELDS, *boxes])
-    if mouse_log:
-        busy = [n for n in mouse_log if n > 0]
-        print(f"mouse events per playing frame: max {max(mouse_log)}, "
-              f"frames with any {len(busy)} of {len(mouse_log)}", flush=True)
     fps = 1 / float(np.median(times)) if times else 0.0
     print(f"{frame_idx} frames, {fps:.1f} FPS on this Mac -> {out_dir}")
     return out_dir / video_name
+
+
+def run_live(work: Callable[[drone_window.LiveLink], Path]) -> Path:
+    """Run `work` (the video loop) in a worker thread and the window on the MAIN thread.
+
+    macOS only allows OpenCV windows on the main thread. A crash in the worker is raised
+    here again, after the window closes, so it is never silently lost.
+    """
+    link = drone_window.LiveLink()
+    result: list[Path] = []
+    errors: list[Exception] = []
+
+    def worker() -> None:
+        try:
+            result.append(work(link))
+        except Exception as error:  # noqa: BLE001 - raised again in the main thread below
+            errors.append(error)
+
+    thread = threading.Thread(target=worker, name="drone-worker", daemon=True)
+    started = time.perf_counter()
+    thread.start()
+    events = drone_window.run_window(link, thread.is_alive)
+    thread.join()
+    if errors:
+        raise errors[0]
+    seconds = max(time.perf_counter() - started, 1e-6)
+    print(f"window handled {events} mouse events ({events / seconds:.0f} per second)")
+    return result[0]
 
 
 def parse_args() -> argparse.Namespace:
@@ -371,5 +392,8 @@ if __name__ == "__main__":
         track_cfg = {**track_cfg, "show_zoom": True}
     if args.no_zoom:
         track_cfg = {**track_cfg, "zoom": False}
-    run(args.video, track_cfg, switches, args.max_frames, args.weights, args.name,
-        args.window)
+    if args.window:
+        run_live(lambda link: run(args.video, track_cfg, switches, args.max_frames,
+                                  args.weights, args.name, link))
+    else:
+        run(args.video, track_cfg, switches, args.max_frames, args.weights, args.name)

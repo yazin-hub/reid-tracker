@@ -140,3 +140,34 @@ def test_click_report_shows_distance_to_every_box_and_the_result():
     ]
     line = drone_live.click_report(7, (130.0, 105.0), tracks, {1}, 2, 1)
     assert line == "frame 7: click (130,105) | #1 10px | #2 170px unconfirmed | target 2 -> 1"
+
+
+# --- run_live: the video loop in a worker thread, the window on the main thread -----------
+
+
+def fake_window_loop(link, worker_alive):
+    while worker_alive():
+        pass
+    return 0
+
+
+def test_run_live_returns_what_the_worker_made(monkeypatch):
+    monkeypatch.setattr(drone_live.drone_window, "run_window", fake_window_loop)
+    assert drone_live.run_live(lambda link: Path("tracked.mp4")) == Path("tracked.mp4")
+
+
+def test_run_live_gives_the_worker_the_shared_link(monkeypatch):
+    monkeypatch.setattr(drone_live.drone_window, "run_window", fake_window_loop)
+    seen = []
+    drone_live.run_live(lambda link: seen.append(link))
+    assert isinstance(seen[0], drone_live.drone_window.LiveLink)
+
+
+def test_run_live_raises_a_worker_crash_in_the_main_thread(monkeypatch):
+    monkeypatch.setattr(drone_live.drone_window, "run_window", fake_window_loop)
+
+    def crash(link):
+        raise ValueError("detector broke")
+
+    with pytest.raises(ValueError, match="detector broke"):
+        drone_live.run_live(crash)
