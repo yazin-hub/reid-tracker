@@ -55,6 +55,7 @@ import tracker
 CONFIG_PATH = Path(__file__).parent / "drone_config.yaml"
 RESULTS = Path.home() / "Desktop/omokai/drone/experiments/drone-results"
 SAVE_MAX = 1280      # longest side of the saved video (disk space)
+FPS_FRAMES = 30      # the speed on screen = the last 30 frames
 DRONE_CLASS = 0      # the fine-tuned model has one class: drone
 CSV_FIELDS = ["frame", "state", "target_id", "tracks", "confirmed", "frames_lost"]
 BOX_FIELDS = ["frame", "track_id", "x1", "y1", "x2", "y2", "conf", "confirmed", "is_target"]
@@ -221,6 +222,20 @@ def open_writer(path: Path, fps: float, size: tuple[int, int]) -> cv2.VideoWrite
     raise RuntimeError(f"cannot write video {path}")
 
 
+def recent_fps(times: list[float], last: int = FPS_FRAMES) -> float:
+    """Speed from the middle (median) time of the last `last` frames. 0 = not measurable."""
+    recent = times[-last:]
+    middle = float(np.median(recent)) if recent else 0.0
+    return 1 / middle if middle > 0 else 0.0
+
+
+def write_csvs(out_dir: Path, rows: list, boxes: list) -> None:
+    with open(out_dir / "frames.csv", "w", newline="") as f:
+        csv.writer(f).writerows([CSV_FIELDS, *rows])
+    with open(out_dir / "boxes.csv", "w", newline="") as f:
+        csv.writer(f).writerows([BOX_FIELDS, *boxes])
+
+
 def run(
     video: Path,
     cfg: dict,
@@ -309,7 +324,7 @@ def run(
             if cfg.get("show_zoom", False):
                 shapes = [*shapes, *drone_render.zoom_zones(windows)]
             hud = drone_render.hud_text(state, tracked_frames, fps_in,
-                                        1 / float(np.median(times)))
+                                        recent_fps(times))
             drawn = drone_render.draw(frame, shapes, trail, hud, style)
             if cfg.get("magnifier", False):
                 view = drone_render.magnifier_view(tracking.memory, tracks, lost,
@@ -337,12 +352,10 @@ def run(
         cap.release()
         if writer is not None:
             writer.release()
+        if rows:  # in `finally`: a crash or Ctrl-C keeps what was tracked so far
+            write_csvs(out_dir, rows, boxes)
 
-    with open(out_dir / "frames.csv", "w", newline="") as f:
-        csv.writer(f).writerows([CSV_FIELDS, *rows])
-    with open(out_dir / "boxes.csv", "w", newline="") as f:
-        csv.writer(f).writerows([BOX_FIELDS, *boxes])
-    fps = 1 / float(np.median(times)) if times else 0.0
+    fps = recent_fps(times, len(times))  # the whole run, for the report
     print(f"{frame_idx} frames, {fps:.1f} FPS on this Mac -> {out_dir}")
     return out_dir / video_name
 

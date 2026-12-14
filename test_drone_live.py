@@ -7,11 +7,15 @@ the detector's raw numbers -> Detection boxes.
 Run:  .venv/bin/python -m pytest test_drone_live.py -q
 """
 
+import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
+import cv2
 import numpy as np
 import pytest
+import yaml
 
 import drone_live
 import tracker
@@ -224,3 +228,45 @@ def test_run_live_lets_the_worker_save_when_the_window_is_interrupted(monkeypatc
 )
 def test_pick_device_uses_the_chip_the_computer_has(has_mps, has_cuda, expected):
     assert drone_live.pick_device(has_mps=has_mps, has_cuda=has_cuda) == expected
+
+
+# --- a crash keeps the rows; the speed on screen is the current speed ----------
+
+
+def test_run_keeps_the_csv_rows_when_it_crashes_midway(monkeypatch, tmp_path):
+    video = tmp_path / "clip.mp4"
+    writer = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*"mp4v"), 30, (64, 48))
+    for _ in range(5):
+        writer.write(np.zeros((48, 64, 3), dtype=np.uint8))
+    writer.release()
+    calls = []
+
+    def detector_breaks_on_frame_2(*args):
+        calls.append(1)
+        if len(calls) == 3:
+            raise RuntimeError("detector broke")
+        return []
+
+    monkeypatch.setitem(sys.modules, "ultralytics", SimpleNamespace(YOLO=lambda path: None))
+    monkeypatch.setattr(drone_live, "detect_with_zoom", detector_breaks_on_frame_2)
+    monkeypatch.setattr(drone_live, "RESULTS", tmp_path / "results")
+    cfg = yaml.safe_load(drone_live.CONFIG_PATH.read_text())["track"]
+
+    with pytest.raises(RuntimeError, match="detector broke"):
+        drone_live.run(video, {**cfg, "zoom": False}, {}, None, name="crash")
+
+    [frames_csv] = (tmp_path / "results").rglob("frames.csv")
+    rows = frames_csv.read_text().splitlines()
+    assert len(rows) == 3  # header + frames 0 and 1
+
+
+@pytest.mark.parametrize(
+    ("times", "expected"),
+    [
+        ([], 0.0),                       # nothing measured yet
+        ([0.0, 0.0], 0.0),               # too fast to measure: no divide by zero
+        ([1.0] * 50 + [0.1] * 30, 10.0),  # only the last 30 frames count
+    ],
+)
+def test_recent_fps(times, expected):
+    assert drone_live.recent_fps(times) == pytest.approx(expected)
