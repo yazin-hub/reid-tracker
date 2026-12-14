@@ -56,6 +56,7 @@ WHAT TO CHECK IF IT BREAKS
 """
 
 import math
+import statistics
 from dataclasses import dataclass, field, replace
 from enum import Enum
 
@@ -101,7 +102,8 @@ class TargetMemory:
     centers: tuple[Point, ...] = ()       # recent box centers, oldest first
     frames_lost: int = 0                  # 0 = seen in the last frame
     frames_since_return: int | None = None  # None = no real loss since the lock
-    size: float | None = None             # fix 4: box side (sqrt of area) when last seen
+    size: float | None = None             # fix 4: MIDDLE box side of the recent sightings
+    sizes: tuple[float, ...] = ()         # recent box sides (one glitchy box cannot fool size)
     rivals: frozenset[int] = frozenset()  # IDs seen TOGETHER with the target = other objects
 
 
@@ -219,10 +221,11 @@ def follow(
     if seen is not None:
         recent = (*memory.centers, center_of(seen))[-settings.speed_window:]
         together = {t.track_id for t in tracks if t.track_id in confirmed} - {seen.track_id}
+        sizes = (*memory.sizes, size_of(seen))[-settings.speed_window:]
         return replace(
             memory, centers=recent, frames_lost=0,
             frames_since_return=_since_return(memory, settings),
-            size=size_of(seen), rivals=memory.rivals | together,
+            size=statistics.median(sizes), sizes=sizes, rivals=memory.rivals | together,
         )
 
     lost = replace(memory, frames_lost=memory.frames_lost + 1, frames_since_return=None)
@@ -236,7 +239,7 @@ def follow(
     # are from before the gap, so they would give a wrong per-frame speed.
     return TargetMemory(
         found.track_id, (center_of(found),), 0, _since_return(lost, settings),
-        size=size_of(found), rivals=lost.rivals,
+        size=size_of(found), sizes=(size_of(found),), rivals=lost.rivals,
     )
 
 
@@ -351,4 +354,5 @@ def _start_memory(target_id: int | None, tracks: list[tracker.Track]) -> TargetM
     seen = next((t for t in tracks if t.track_id == target_id), None)
     if target_id is None or seen is None:
         return TargetMemory()
-    return TargetMemory(target_id, (center_of(seen),), size=size_of(seen))
+    return TargetMemory(target_id, (center_of(seen),), size=size_of(seen),
+                        sizes=(size_of(seen),))

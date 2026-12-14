@@ -440,3 +440,19 @@ def test_rivals_are_kept_after_a_reacquire():
     memory = lost_target(rivals=frozenset({7}))
     back = drone_track.follow(memory, [box_at(5, 110, 100, 15)], {5}, FIX45)
     assert (back.target_id, back.rivals) == (5, {7})
+
+
+# --- size = middle value of recent boxes, so one glitchy box cannot fool the size check ---
+
+def test_one_glitchy_big_box_does_not_change_the_remembered_size():
+    memory = drone_track.TargetMemory(1, ((100.0, 100.0),), 0, size=52.0,
+                                      sizes=(50.0, 52.0, 55.0, 51.0))
+    seen = drone_track.follow(memory, [box_at(1, 100, 100, 143)], {1}, FIX45)
+    assert seen.size == pytest.approx(52.0)      # middle of 50, 51, 52, 55, 143
+
+
+def test_size_history_keeps_only_the_recent_boxes():
+    memory = drone_track.TargetMemory(1, ((100.0, 100.0),), 0, size=10.0,
+                                      sizes=(10.0, 10.0, 10.0, 10.0, 10.0))
+    seen = drone_track.follow(memory, [box_at(1, 100, 100, 20)], {1}, FIX45)
+    assert len(seen.sizes) == FIX45.speed_window
