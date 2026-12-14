@@ -368,8 +368,11 @@ def run_live(work: Callable[[drone_window.LiveLink], Path]) -> Path:
     thread = threading.Thread(target=worker, name="drone-worker", daemon=True)
     started = time.perf_counter()
     thread.start()
-    events = drone_window.run_window(link, thread.is_alive)
-    thread.join()
+    try:
+        events = drone_window.run_window(link, thread.is_alive)
+    finally:
+        link.stop()    # also on Ctrl-C or a window error: the worker must finish
+        thread.join()  # and be waited for, so the video and CSVs are saved
     if errors:
         raise errors[0]
     seconds = max(time.perf_counter() - started, 1e-6)

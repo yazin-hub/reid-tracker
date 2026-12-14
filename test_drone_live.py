@@ -7,6 +7,7 @@ the detector's raw numbers -> Detection boxes.
 Run:  .venv/bin/python -m pytest test_drone_live.py -q
 """
 
+import time
 from pathlib import Path
 
 import numpy as np
@@ -182,6 +183,32 @@ def test_run_live_shows_the_real_message_when_the_video_cannot_open(monkeypatch)
 
     with pytest.raises(SystemExit, match="cannot open missing.mp4"):
         drone_live.run_live(cannot_open)
+
+
+def test_run_live_lets_the_worker_save_when_the_window_is_interrupted(monkeypatch):
+    # Ctrl-C lands on the main thread. The worker must still be told to stop and be
+    # waited for, or it is killed before it closes the video and writes the CSVs.
+    links, saved = [], []
+
+    def interrupted(link, worker_alive):
+        raise KeyboardInterrupt
+
+    def work(link):
+        links.append(link)
+        while link.wait_for_go():
+            time.sleep(0.001)
+        time.sleep(0.05)  # closing the video takes a moment
+        saved.append("video + csv")
+        return Path("tracked.mp4")
+
+    monkeypatch.setattr(drone_live.drone_window, "run_window", interrupted)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            drone_live.run_live(work)
+        assert saved == ["video + csv"]
+    finally:
+        for link in links:
+            link.stop()  # never leave a looping thread behind if the test fails
 
 
 # --- pick the chip: Apple (mps), NVIDIA (cuda), else plain CPU -----------------
