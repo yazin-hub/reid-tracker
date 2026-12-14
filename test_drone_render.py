@@ -241,23 +241,55 @@ def test_a_zone_is_drawn_as_a_thin_grey_full_rectangle():
 
 # --- demo switch: magnifier corner (shows what the zoom sees) ---------------------------
 
-def test_magnifier_enlarges_the_centre_of_the_window_from_the_clean_frame():
+def test_magnifier_enlarges_around_the_centre_from_the_clean_frame():
     import numpy as np
-
-    from drone_zoom import Window
     clean = np.zeros((400, 600, 3), dtype=np.uint8)
-    clean[105:115, 105:115] = 255                      # a white "drone" at the window centre
+    clean[105:115, 105:115] = 255                      # a white "drone" at the centre
     drawn = clean.copy()
     drawn[100:120, 100:120] = (0, 0, 255)              # our red drawing on top of it
-    out = drone_render.add_magnifier(drawn, clean, Window(60, 60, 160, 160), side=200, factor=4)
+    out = drone_render.add_magnifier(drawn, clean, (110.0, 110.0), side=150, factor=3)
     top = drone_render.HUD_HEIGHT + drone_render.MAGNIFIER_GAP
-    inset = out[top:top + 200, 390:590]
-    assert inset[100, 100].tolist() == [255, 255, 255]  # clean picture, not the red drawing
-    assert inset[10, 10].tolist() == [0, 0, 0]          # 50 px piece -> x4: corner is black sky
+    inset = out[top:top + 150, 440:590]
+    assert inset[75, 75].tolist() == [255, 255, 255]    # clean picture, not the red drawing
+    assert inset[5, 5].tolist() == [0, 0, 0]            # 50 px piece x3: corner is black sky
     assert drawn[110, 110].tolist() == [0, 0, 255]      # inputs untouched
 
 
-def test_no_window_means_no_magnifier():
+def test_magnifier_draws_the_target_box_inside_it_scaled():
+    import numpy as np
+    clean = np.zeros((400, 600, 3), dtype=np.uint8)
+    out = drone_render.add_magnifier(clean, clean, (110.0, 110.0), side=150, factor=3,
+                                     box=(100.0, 100.0, 120.0, 120.0))
+    top = drone_render.HUD_HEIGHT + drone_render.MAGNIFIER_GAP
+    inset = out[top:top + 150, 440:590]
+    left_edge = inset[75, 45]                           # (100 - 85) x 3 = 45 px in
+    assert left_edge[2] > 150 and left_edge[0] < 100    # red
+
+
+def test_no_centre_means_no_magnifier():
     import numpy as np
     frame = np.zeros((400, 600, 3), dtype=np.uint8)
-    assert (drone_render.add_magnifier(frame, frame, None, side=200, factor=4) == frame).all()
+    assert (drone_render.add_magnifier(frame, frame, None, side=150, factor=3) == frame).all()
+
+
+# --- when to show the magnifier: the whole time the target is tiny (steady, no flicker) ---
+
+def tiny_track(size: float = 20.0) -> tracker.Track:
+    return tracker.Track(100.0, 100.0, 100.0 + size, 100.0 + size, 1, 0.9)
+
+
+def test_magnifier_follows_a_tiny_target_that_is_seen():
+    memory = drone_track.TargetMemory(1, ((110.0, 110.0),), 0, size=20.0)
+    view = drone_render.magnifier_view(memory, [tiny_track()], LOST_SETTINGS, tiny_px=40.0)
+    assert view == ((110.0, 110.0), (100.0, 100.0, 120.0, 120.0))
+
+
+def test_magnifier_stays_on_the_guess_while_a_tiny_target_is_lost():
+    memory = drone_track.TargetMemory(1, ((110.0, 110.0),), 2, size=20.0)
+    assert drone_render.magnifier_view(memory, [], LOST_SETTINGS, tiny_px=40.0) == ((110.0, 110.0), None)
+
+
+def test_no_magnifier_for_a_normal_size_target_or_no_target():
+    big = drone_track.TargetMemory(1, ((110.0, 110.0),), 0, size=60.0)
+    assert drone_render.magnifier_view(big, [tiny_track(60)], LOST_SETTINGS, tiny_px=40.0) is None
+    assert drone_render.magnifier_view(drone_track.TargetMemory(), [], LOST_SETTINGS, 40.0) is None

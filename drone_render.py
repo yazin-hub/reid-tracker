@@ -310,24 +310,47 @@ def _draw_hud(image: np.ndarray, text: str) -> None:
 MAGNIFIER_GAP = 10  # px between the magnifier and the frame edge / top bar
 
 
-def add_magnifier(drawn: np.ndarray, clean: np.ndarray, window: drone_zoom.Window | None,
-                  side: int, factor: int) -> np.ndarray:
-    """Demo switch: the CENTRE of the zoom window, taken from the clean camera frame (no
+XYXY = tuple[float, float, float, float]
+
+
+def magnifier_view(memory: drone_track.TargetMemory, tracks: list[tracker.Track],
+                   lost: drone_track.LostSettings, tiny_px: float) -> tuple[Point, XYXY | None] | None:
+    """Where the magnifier looks, and the target box to draw in it, or None = no magnifier.
+
+    Shown the WHOLE time the target is tiny (seen: on its box; lost: on the guess), so it is
+    steady on screen instead of flicking on and off with the zoom."""
+    if memory.target_id is None or not memory.centers or memory.size is None:
+        return None
+    if memory.size >= tiny_px:
+        return None  # a normal-size drone is easy to see without a close-up
+    seen = next((t for t in tracks if t.track_id == memory.target_id), None)
+    if memory.frames_lost == 0 and seen is not None:
+        return drone_track.center_of(seen), (seen.x1, seen.y1, seen.x2, seen.y2)
+    return drone_track.predicted_center(memory, lost), None
+
+
+def add_magnifier(drawn: np.ndarray, clean: np.ndarray, center: Point | None, side: int,
+                  factor: int, box: XYXY | None = None) -> np.ndarray:
+    """Demo switch: the piece around `center`, taken from the clean camera frame (no
     drawings), enlarged `factor` times to `side` px, pasted in the top-right corner of a copy
-    of `drawn`. People SEE what the zoom looks at. No window = unchanged copy."""
+    of `drawn`; the target box (if given) is drawn inside it. None = unchanged copy."""
     out = drawn.copy()
-    if window is None:
+    if center is None:
         return out
     half = side / factor / 2
-    cx, cy = (window.x1 + window.x2) / 2, (window.y1 + window.y2) / 2
-    x1, y1 = max(0, round(cx - half)), max(0, round(cy - half))
-    piece = clean[y1:round(cy + half), x1:round(cx + half)]
+    x1, y1 = max(0, round(center[0] - half)), max(0, round(center[1] - half))
+    piece = clean[y1:round(center[1] + half), x1:round(center[0] + half)]
     top = HUD_HEIGHT + MAGNIFIER_GAP
     left = out.shape[1] - side - MAGNIFIER_GAP
     if piece.size == 0 or left < 0 or top + side > out.shape[0]:
         return out  # nothing to show, or picture too small: skip rather than crash
-    out[top:top + side, left:left + side] = cv2.resize(piece, (side, side),
-                                                       interpolation=cv2.INTER_CUBIC)
+    sx, sy = side / piece.shape[1], side / piece.shape[0]
+    inset = cv2.resize(piece, (side, side), interpolation=cv2.INTER_CUBIC)
+    if box is not None:
+        p1 = (round((box[0] - x1) * sx), round((box[1] - y1) * sy))
+        p2 = (round((box[2] - x1) * sx), round((box[3] - y1) * sy))
+        cv2.rectangle(inset, p1, p2, (0, 0, 255), 2)
+    out[top:top + side, left:left + side] = inset
     cv2.rectangle(out, (left - 1, top - 1), (left + side, top + side), ZONE_GREY, 1)
     cv2.putText(out, f"ZOOM x{factor}", (left + 4, top + side - 6), cv2.FONT_HERSHEY_PLAIN,
                 1.0, ZONE_GREY, 1, cv2.LINE_AA)
