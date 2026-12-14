@@ -6,7 +6,8 @@ WHAT IT DOES (built step by step, test-first)
          One-frame false alarms (the "48" sign) never reach M, so no alarm.
     D6.2 TARGET LOCK: lock automatically on a confirmed drone (the most confident
          if several appear at once), then STAY on it: a more confident drone does
-         not steal the lock. Only a click on another confirmed drone switches.
+         not steal the lock. Only a click on another drone switches (any detected box:
+         the click is the confirmation).
     D6.3 LOST + RE-ACQUIRE (motion only, no appearance): when the target is
          missing, guess where it moved (average speed over the last frames, trusted
          LESS the longer it is lost, so the guess slows down and stops instead of
@@ -46,8 +47,8 @@ WHAT TO CHECK IF IT BREAKS
     - Confirmation feels late: M frames is the minimum delay (3 frames ~ 0.1 s at 30 FPS).
     - Target jumps to another drone by itself: choose_target got current=None,
       so the lock was lost somewhere upstream. Print the target ID per frame.
-    - Click does nothing: the drone is not confirmed yet (not drawn), or the
-      click is farther than click_margin from its box. Print the click and boxes.
+    - Click does nothing: the detector found no box there in that frame, or the
+      click is farther than click_margin from its box (drone_live prints each click).
     - Lost target never comes back: print predicted_center and search_radius
       each lost frame next to the new boxes. Guess going the wrong way = camera
       moved (pan) or shaky speed; circle too small = raise min_growth/max_radius.
@@ -143,18 +144,69 @@ def choose_target(
 def click_target(
     current: int | None,
     tracks: list[tracker.Track],
-    confirmed: set[int],
     click: tuple[float, float],
     margin: float,
 ) -> int | None:
-    """Switch to the confirmed drone under the click; a click on nothing keeps the target.
+    """Switch to the drone under the click; a click on nothing keeps the target.
+
+    Any detected box counts, confirmed or not: the user's click IS the confirmation
+    (decided 2026-12-14, waiting for 3 of 5 made small drones slow to select).
 
     Each box is grown by `margin` pixels on every side first, because a distant
     drone can be only ~15 px wide and is hard to hit exactly.
     """
-    clickable = [_grow(t, margin) for t in tracks if t.track_id in confirmed]
-    clicked = pick_track(clickable, click[0], click[1])
+    clicked = pick_track([_grow(t, margin) for t in tracks], click[0], click[1])
     return clicked if clicked is not None else current
+
+
+@dataclass(frozen=True)
+class PendingClick:
+    """A click waiting to be applied: the drone the user SAW under it, and where it was.
+
+    Why wait: a small drone can vanish for a frame or get a new ByteTrack number right
+    after the click (seen on multi-drones.mp4, 2026-12-14). The click stays alive for a
+    few frames instead of being lost.
+    """
+
+    track_id: int        # the drone drawn under the click
+    point: Point         # where that drone was (video pixels)
+    frames_left: int     # give up when this reaches 0
+
+
+def aim_click(
+    shown: list[tracker.Track], click: tuple[float, float], margin: float, hold: int,
+) -> PendingClick | None:
+    """Judge the click on the picture the user saw: which detected drone is under it
+    (closest wins; confirmed or not, the click is the confirmation).
+
+    None = the click was on empty sky (nothing changes).
+    """
+    clicked = pick_track([_grow(t, margin) for t in shown], click[0], click[1])
+    if clicked is None:
+        return None
+    return PendingClick(clicked, (float(click[0]), float(click[1])), hold)
+
+
+def settle_click(
+    pending: PendingClick | None, tracks: list[tracker.Track], margin: float,
+) -> tuple[Point | None, PendingClick | None]:
+    """On a new frame: find the clicked drone again -> (point to give step(), still waiting).
+
+    1. The same ByteTrack number is there -> its center.
+    2. Renamed: the drone nearest the click spot -> its center.
+    3. No drone detected there -> wait one more frame (until frames_left runs out).
+    """
+    if pending is None:
+        return None, None
+    same = next((t for t in tracks if t.track_id == pending.track_id), None)
+    if same is None:
+        # The NEAREST drone to the click spot (a farther one was picked by mistake once).
+        near = pick_track([_grow(t, margin) for t in tracks], pending.point[0], pending.point[1])
+        same = next((t for t in tracks if t.track_id == near), None)
+    if same is not None:
+        return center_of(same), None
+    left = pending.frames_left - 1
+    return None, (replace(pending, frames_left=left) if left > 0 else None)
 
 
 def _grow(track: tracker.Track, margin: float) -> tracker.Track:
@@ -347,7 +399,7 @@ def step(
     confirmed = confirmed_ids(history, confirm.need)
     memory = follow(tracking.memory, tracks, confirmed, lost)
     if click is not None:
-        wanted = click_target(memory.target_id, tracks, confirmed, click, confirm.click_margin)
+        wanted = click_target(memory.target_id, tracks, click, confirm.click_margin)
     else:
         wanted = choose_target(memory.target_id, tracks, confirmed)
     new_lock = wanted != memory.target_id

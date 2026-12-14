@@ -77,7 +77,8 @@ track:
   bytetrack_max_distance: 0.05  # centroid limit = 5% of the image diagonal (~110 px at 1080p)
   confirm_need: 3           # a drone counts after 3 ...
   confirm_window: 5         # ... of the last 5 frames
-  click_margin: 20          # px around a box that still counts as a click
+  click_margin: 40          # px around a box that still counts as a click (20 missed small drones)
+  click_hold_frames: 10     # a click waits this long for a drone that vanished / was renamed
   base_radius: 30           # px: search circle right after the target vanishes
   min_growth: 10            # px per lost frame, at least
   max_radius: 200           # px cap

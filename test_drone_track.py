@@ -99,28 +99,28 @@ def test_locked_target_stays_when_a_more_confident_drone_appears():
 
 def test_click_inside_another_confirmed_drone_switches_target():
     tracks = [drone(1, 50), drone(2, 300)]
-    result = drone_track.click_target(1, tracks, {1, 2}, (307, 107), CLICK_MARGIN)
+    result = drone_track.click_target(1, tracks, (307, 107), CLICK_MARGIN)
     assert result == 2
 
 
 def test_click_just_outside_a_tiny_drone_still_selects_it():
     # Drone 2 spans x 300-315. A click at x=325 is 10 px outside: within the margin.
     tracks = [drone(1, 50), drone(2, 300)]
-    result = drone_track.click_target(1, tracks, {1, 2}, (325, 107), CLICK_MARGIN)
+    result = drone_track.click_target(1, tracks, (325, 107), CLICK_MARGIN)
     assert result == 2
 
 
 def test_click_on_empty_sky_keeps_the_target():
     tracks = [drone(1, 50), drone(2, 300)]
-    result = drone_track.click_target(1, tracks, {1, 2}, (600, 400), CLICK_MARGIN)
+    result = drone_track.click_target(1, tracks, (600, 400), CLICK_MARGIN)
     assert result == 1
 
 
-def test_click_on_an_unconfirmed_box_is_ignored():
-    # Drone 2 is not confirmed, so it is not drawn: clicking there changes nothing.
+def test_click_on_an_unconfirmed_box_takes_it_at_once():
+    # Decided 2026-12-14: the user's click IS the confirmation, no waiting for 3 of 5.
     tracks = [drone(1, 50), drone(2, 300)]
-    result = drone_track.click_target(1, tracks, {1}, (307, 107), CLICK_MARGIN)
-    assert result == 1
+    result = drone_track.click_target(1, tracks, (307, 107), CLICK_MARGIN)
+    assert result == 2
 
 
 # ---------------------------------------------------------------------------
@@ -468,3 +468,81 @@ def test_our_number_on_a_3x_bigger_box_is_not_our_drone_any_more():
 def test_our_number_on_a_slightly_bigger_box_is_still_ours():
     memory = drone_track.TargetMemory(1, ((100.0, 100.0),), 0, size=55.0, sizes=(55.0,))
     assert drone_track.follow(memory, [box_at(1, 102, 100, 70)], {1}, FIX45).frames_lost == 0
+
+
+# --- aim_click / settle_click: a click is judged on the picture the user SAW ----------------
+# Small drones vanish for a frame or get a new ByteTrack number; the click must survive that.
+# A click is a human confirmation: boxes without the 3-of-5 confirm count too (no wait).
+
+MARGIN, HOLD = 40.0, 10
+
+
+def t(x, y, track_id, w=30):
+    return tracker.Track(x, y, x + w, y + w, track_id, 0.9)
+
+
+def test_aim_click_takes_the_drone_under_the_click():
+    pending = drone_track.aim_click([t(100, 100, 3)], (115, 115), MARGIN, HOLD)
+    assert pending == drone_track.PendingClick(3, (115.0, 115.0), HOLD)
+
+
+def test_aim_click_on_empty_sky_gives_nothing():
+    assert drone_track.aim_click([t(100, 100, 3)], (600, 600), MARGIN, HOLD) is None
+
+
+def test_aim_click_35px_beside_a_small_drone_still_counts():
+    pending = drone_track.aim_click([t(100, 100, 3)], (165, 115), MARGIN, HOLD)
+    assert pending is not None and pending.track_id == 3
+
+
+def test_aim_click_between_two_close_drones_takes_the_closer_one():
+    pending = drone_track.aim_click([t(100, 100, 3), t(140, 100, 4)], (160, 115), MARGIN, HOLD)
+    assert pending is not None and pending.track_id == 4
+
+
+def test_settle_click_follows_the_same_number_even_if_it_moved():
+    pending = drone_track.PendingClick(3, (115.0, 115.0), HOLD)
+    assert drone_track.settle_click(pending, [t(300, 300, 3)], MARGIN) == ((315.0, 315.0), None)
+
+
+def test_settle_click_waits_only_while_no_drone_is_there():
+    pending = drone_track.PendingClick(3, (115.0, 115.0), HOLD)
+    point, left = drone_track.settle_click(pending, [], MARGIN)
+    assert point is None
+    assert left == drone_track.PendingClick(3, (115.0, 115.0), HOLD - 1)
+
+
+def test_settle_click_takes_a_renamed_drone_at_the_same_spot_at_once():
+    pending = drone_track.PendingClick(3, (115.0, 115.0), HOLD)
+    assert drone_track.settle_click(pending, [t(105, 100, 7)], MARGIN) == ((120.0, 115.0), None)
+
+
+def test_settle_click_takes_the_nearest_drone_not_a_farther_one():
+    # Seen 2026-12-14: click hit a merged box (#4) between two small drones; the farther
+    # #3 was taken by mistake. The nearest (#7) must win.
+    pending = drone_track.PendingClick(4, (181.0, 813.0), HOLD)
+    tracks = [t(195, 790, 3, w=25), t(161, 818, 7, w=27)]
+    assert drone_track.settle_click(pending, tracks, MARGIN) == ((174.5, 831.5), None)
+
+
+def test_settle_click_gives_up_after_the_hold_frames():
+    pending = drone_track.PendingClick(3, (115.0, 115.0), 1)
+    assert drone_track.settle_click(pending, [], MARGIN) == (None, None)
+
+
+def test_settle_click_with_nothing_pending_does_nothing():
+    assert drone_track.settle_click(None, [t(100, 100, 3)], MARGIN) == (None, None)
+
+
+def test_step_locks_a_clicked_drone_seen_for_the_first_time():
+    tracks = [t(100, 100, 1)]
+    tracking = drone_track.Tracking()
+    for _ in range(3):
+        tracking = drone_track.step(tracking, tracks, None, CONFIRM, SETTINGS)
+    both = [*tracks, t(300, 300, 2)]          # drone 2 appears: not confirmed yet
+    point, _ = drone_track.settle_click(drone_track.PendingClick(2, (0.0, 0.0), HOLD),
+                                        both, MARGIN)
+    tracking = drone_track.step(tracking, both, point, CONFIRM, SETTINGS)
+    assert tracking.memory.target_id == 2
+    tracking = drone_track.step(tracking, both, None, CONFIRM, SETTINGS)
+    assert tracking.memory.target_id == 2     # and it stays the target
