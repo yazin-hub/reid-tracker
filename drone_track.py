@@ -218,7 +218,7 @@ def follow(
     seen = next((t for t in tracks if t.track_id == memory.target_id), None)
     if seen is not None:
         recent = (*memory.centers, center_of(seen))[-settings.speed_window:]
-        together = {t.track_id for t in tracks} - {seen.track_id}  # confirmed or not
+        together = {t.track_id for t in tracks if t.track_id in confirmed} - {seen.track_id}
         return replace(
             memory, centers=recent, frames_lost=0,
             frames_since_return=_since_return(memory, settings),
