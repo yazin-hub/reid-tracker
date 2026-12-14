@@ -546,3 +546,28 @@ def test_step_locks_a_clicked_drone_seen_for_the_first_time():
     assert tracking.memory.target_id == 2
     tracking = drone_track.step(tracking, both, None, CONFIRM, SETTINGS)
     assert tracking.memory.target_id == 2     # and it stays the target
+
+
+# --- bad settings are refused (they used to run and give wrong results) --------
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"size_ratio": 0.5},          # no box can ever fit: target never taken back
+        {"speed_decay_frames": 0},    # divides by zero
+        {"max_lost_frames": -1},
+    ],
+)
+def test_lost_settings_refuses_a_bad_value(bad):
+    with pytest.raises(ValueError, match=next(iter(bad))):
+        replace(SETTINGS, **bad)
+
+
+@pytest.mark.parametrize(
+    ("need", "window"),
+    [(6, 5), (0, 5)],  # need 6 of 5 = nothing ever confirmed; need 0 = everything is
+)
+def test_confirm_settings_refuses_a_bad_value(need, window):
+    with pytest.raises(ValueError, match="confirm_need"):
+        drone_track.ConfirmSettings(need=need, window=window, click_margin=40)
