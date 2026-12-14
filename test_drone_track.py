@@ -456,3 +456,15 @@ def test_size_history_keeps_only_the_recent_boxes():
                                       sizes=(10.0, 10.0, 10.0, 10.0, 10.0))
     seen = drone_track.follow(memory, [box_at(1, 100, 100, 20)], {1}, FIX45)
     assert len(seen.sizes) == FIX45.speed_window
+
+
+def test_our_number_on_a_3x_bigger_box_is_not_our_drone_any_more():
+    # ByteTrack moved our number onto a big wrong object: treat the target as lost.
+    memory = drone_track.TargetMemory(1, ((100.0, 100.0),), 0, size=55.0, sizes=(55.0,))
+    hijacked = drone_track.follow(memory, [box_at(1, 120, 120, 160)], {1}, FIX45)
+    assert (hijacked.target_id, hijacked.frames_lost) == (1, 1)
+
+
+def test_our_number_on_a_slightly_bigger_box_is_still_ours():
+    memory = drone_track.TargetMemory(1, ((100.0, 100.0),), 0, size=55.0, sizes=(55.0,))
+    assert drone_track.follow(memory, [box_at(1, 102, 100, 70)], {1}, FIX45).frames_lost == 0

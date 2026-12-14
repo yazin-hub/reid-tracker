@@ -218,6 +218,8 @@ def follow(
     if memory.target_id is None:
         return memory  # nothing to follow; choose_target picks a new one
     seen = next((t for t in tracks if t.track_id == memory.target_id), None)
+    if seen is not None and not _size_fits(seen, memory, settings):
+        seen = None  # our number jumped onto a much bigger/smaller thing: not our drone
     if seen is not None:
         recent = (*memory.centers, center_of(seen))[-settings.speed_window:]
         together = {t.track_id for t in tracks if t.track_id in confirmed} - {seen.track_id}
@@ -254,6 +256,11 @@ def _could_be_target(track: tracker.Track, memory: TargetMemory, confirmed: set[
     (fix 4) of similar size."""
     if track.track_id not in confirmed or track.track_id in memory.rivals:
         return False
+    return _size_fits(track, memory, settings)
+
+
+def _size_fits(track: tracker.Track, memory: TargetMemory, settings: LostSettings) -> bool:
+    """Fix 4: between size/ratio and size*ratio of the remembered (middle) size."""
     if settings.size_ratio <= 0 or memory.size is None or memory.size <= 0:
         return True
     ratio = size_of(track) / memory.size
