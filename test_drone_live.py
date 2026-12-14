@@ -7,9 +7,13 @@ the detector's raw numbers -> Detection boxes.
 Run:  .venv/bin/python -m pytest test_drone_live.py -q
 """
 
+from pathlib import Path
+
 import numpy as np
+import pytest
 
 import drone_live
+import tracker
 
 CONFIG = {
     "confirm_need": 3, "confirm_window": 5, "click_margin": 20,
@@ -117,3 +121,22 @@ def test_fix45_missing_in_the_config_means_off():
     cfg = {k: v for k, v in CONFIG.items() if k not in ("size_ratio", "single_max_lost")}
     _, lost, _ = drone_live.settings_from_config(cfg)
     assert (lost.size_ratio, lost.single_max_lost) == (0.0, 0)
+
+
+@pytest.mark.parametrize(
+    ("given", "source"), [("0", 0), ("clips/a.mp4", "clips/a.mp4"), ("48.mp4", "48.mp4")]
+)
+def test_capture_source_tells_a_camera_number_from_a_file(given, source):
+    assert drone_live.capture_source(Path(given)) == source
+
+
+# --- click_report: one line of evidence per click -----------------------------------------
+
+
+def test_click_report_shows_distance_to_every_box_and_the_result():
+    tracks = [
+        tracker.Track(100, 100, 120, 110, 1, 0.9),
+        tracker.Track(300, 100, 320, 110, 2, 0.8),
+    ]
+    line = drone_live.click_report(7, (130.0, 105.0), tracks, {1}, 2, 1)
+    assert line == "frame 7: click (130,105) | #1 10px | #2 170px unconfirmed | target 2 -> 1"

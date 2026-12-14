@@ -7,7 +7,11 @@ WHAT IT DOES
     a CSV with one row per frame (for debugging and for D7 numbers).
 
     .venv/bin/python drone_live.py <video> [--show-ids] [--crosshair] [--no-trail]
-                                           [--max-frames N]
+                                           [--max-frames N] [--window]
+
+    <video> is a file, or a camera number (0 = webcam) for a live feed.
+    --window shows the picture while it runs: click a drone to follow it (also while
+    paused), space = pause, q = quit (drone_window.py).
 
 INPUTS
     drone_config.yaml -> the `track:` section (all numbers and colours).
@@ -41,6 +45,7 @@ import yaml
 
 import drone_render
 import drone_track
+import drone_window
 import drone_zoom
 import proposer
 import tracker
@@ -112,6 +117,26 @@ def box_rows(
     ]
 
 
+def click_report(
+    frame_idx: int,
+    click: tuple[float, float],
+    tracks: list[tracker.Track],
+    confirmed: set[int],
+    before: int | None,
+    after: int | None,
+) -> str:
+    """Evidence for one click: how far it was from each box (video pixels) and what changed."""
+    x, y = click
+    boxes = []
+    for t in tracks:
+        gap = float(np.hypot(max(t.x1 - x, 0, x - t.x2), max(t.y1 - y, 0, y - t.y2)))
+        note = "" if t.track_id in confirmed else " unconfirmed"
+        boxes.append(f"#{t.track_id} {gap:.0f}px{note}")
+    return " | ".join(
+        [f"frame {frame_idx}: click ({x:.0f},{y:.0f})", *boxes, f"target {before} -> {after}"]
+    )
+
+
 def to_detections(xyxy: np.ndarray, conf: np.ndarray) -> list[proposer.Detection]:
     """The detector's raw arrays -> Detection boxes for ByteTrack."""
     return [
@@ -164,6 +189,11 @@ def detect_with_zoom(
     return drone_zoom.merge(full, extra, dup_iou)
 
 
+def capture_source(video: Path) -> int | str:
+    """A number means a live camera (0 = webcam); anything else is a video file."""
+    return int(str(video)) if str(video).isdigit() else str(video)
+
+
 def open_writer(path: Path, fps: float, size: tuple[int, int]) -> cv2.VideoWriter:
     """H.264 ('avc1') plays in QuickTime; fall back to mp4v if this OpenCV lacks it."""
     for code in ("avc1", "mp4v"):
@@ -180,6 +210,7 @@ def run(
     max_frames: int | None,
     weights: Path | None = None,
     name: str | None = None,
+    show_window: bool = False,
 ) -> Path:
     """switches: show_ids / crosshair / show_trail (None = use the config).
 
@@ -187,6 +218,7 @@ def run(
     sub-folder named after it, so runs never overwrite each other.
     name: results folder name (default: the video's file name; Anti-UAV clips are all
     called visible.mp4, so they pass their clip name).
+    show_window: show the video while it runs and follow the drone the user clicks.
     """
     from ultralytics import YOLO  # heavy import: only when a video is really run
 
@@ -200,12 +232,12 @@ def run(
         asso_func=str(cfg["bytetrack_match"]),
         centroid_max_distance=float(cfg["bytetrack_max_distance"]),
     )
-    out_dir = RESULTS / f"19-tracking-{date.today()}" / (name or video.stem)
+    out_dir = RESULTS / f"19-tracking-{date.today()}" / (name or (f"camera-{video}" if str(video).isdigit() else video.stem))
     if weights is not None:
         out_dir = out_dir / weights.stem
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    cap = cv2.VideoCapture(str(video))
+    cap = cv2.VideoCapture(capture_source(video))
     if not cap.isOpened():
         raise SystemExit(f"cannot open {video}")
     fps_in = cap.get(cv2.CAP_PROP_FPS) or 30.0
@@ -214,11 +246,23 @@ def run(
     trail: tuple[drone_track.Point, ...] = ()
     writer, rows, boxes, times = None, [], [], []
     frame_idx, tracked_frames, hold_left = 0, 0, 0
+    window = drone_window.LiveWindow() if show_window else None
+    click_hold = int(cfg.get("click_hold_frames", 10))
+    shown: list[tracker.Track] = []   # the boxes on the picture the user is looking at
+    shown_confirmed: set[int] = set()
+    pending: drone_track.PendingClick | None = None
+    mouse_log: list[int] = []  # mouse events handled per PLAYING frame (debug)
     try:
         while max_frames is None or frame_idx < max_frames:
             ok, frame = cap.read()
             if not ok:
                 break
+            click = None if window is None else window.take_click()
+            if click is not None:  # judged on the picture the user SAW (not the next one)
+                pending = drone_track.aim_click(shown, click, confirm.click_margin, click_hold)
+                print(click_report(frame_idx - 1, click, shown, shown_confirmed,
+                                   tracking.memory.target_id,
+                                   None if pending is None else pending.track_id), flush=True)
             start = time.perf_counter()
             windows = [] if zoom is None else drone_zoom.plan_windows(
                 tracking.memory, frame_idx, frame.shape[1], frame.shape[0], lost, zoom,
@@ -227,10 +271,15 @@ def run(
                                           windows, zoom.dup_iou if zoom else 0.0,
                                           zoom.tiny_px if zoom else 0.0)
             tracks = byte.update(detections, frame)
-            tracking = drone_track.step(tracking, tracks, None, confirm, lost)
+            point, pending = drone_track.settle_click(pending, tracks, confirm.click_margin)
+            tracking = drone_track.step(tracking, tracks, point, confirm, lost)
             hold_left = drone_zoom.next_hold(
                 hold_left, hold > 0 and drone_zoom.zoom_needed(tracking.memory), hold)
             times.append(time.perf_counter() - start)
+            if point is not None:
+                print(f"frame {frame_idx}: now following #{tracking.memory.target_id}",
+                      flush=True)
+            shown, shown_confirmed = tracks, set(tracking.confirmed)
 
             trail = drone_render.update_trail(trail, tracking.memory, tracking.new_lock,
                                               style.trail_length)
@@ -263,7 +312,14 @@ def run(
             rows.append([frame_idx, state.value, tracking.memory.target_id, len(tracks),
                          len(tracking.confirmed), tracking.memory.frames_lost])
             frame_idx += 1
+            events_before = 0 if window is None else window.clicks.events
+            if window is not None and not window.show(drawn):
+                break
+            if window is not None and not window.paused:
+                mouse_log.append(window.clicks.events - events_before)
     finally:
+        if window is not None:
+            window.close()
         cap.release()
         if writer is not None:
             writer.release()
@@ -272,6 +328,10 @@ def run(
         csv.writer(f).writerows([CSV_FIELDS, *rows])
     with open(out_dir / "boxes.csv", "w", newline="") as f:
         csv.writer(f).writerows([BOX_FIELDS, *boxes])
+    if mouse_log:
+        busy = [n for n in mouse_log if n > 0]
+        print(f"mouse events per playing frame: max {max(mouse_log)}, "
+              f"frames with any {len(busy)} of {len(mouse_log)}", flush=True)
     fps = 1 / float(np.median(times)) if times else 0.0
     print(f"{frame_idx} frames, {fps:.1f} FPS on this Mac -> {out_dir}")
     return out_dir / video_name
@@ -292,6 +352,8 @@ def parse_args() -> argparse.Namespace:
                         help="demo: show the zoomed piece enlarged in the top-right corner")
     parser.add_argument("--show-zoom", action="store_true",
                         help="debug: draw where the zoom looked (thin grey squares)")
+    parser.add_argument("--window", action="store_true",
+                        help="show the video live: click = follow, space = pause, q = quit")
     return parser.parse_args()
 
 
@@ -309,4 +371,5 @@ if __name__ == "__main__":
         track_cfg = {**track_cfg, "show_zoom": True}
     if args.no_zoom:
         track_cfg = {**track_cfg, "zoom": False}
-    run(args.video, track_cfg, switches, args.max_frames, args.weights, args.name)
+    run(args.video, track_cfg, switches, args.max_frames, args.weights, args.name,
+        args.window)
