@@ -256,3 +256,13 @@ data / train / eval job files.
   clips: 96.4% -> 96.4% (no change, the case never occurs there). Real run on video07 = replay
   prediction (97.1%). Limit: a different drone entering alone while ours is lost is taken as ours
   (no appearance check; next step = drone re-ID embedding, like the face part).
+- **D6 review findings F + D (2026-12-15):** (F) the no-target 2x2 zoom scan looked every 5th
+  frame, but ByteTrack drops a new box not seen again on the next frame, so a drone only the scan
+  found could never be locked (test through the real ByteTrack: every frame -> lock at frame 4;
+  every 2nd or 5th -> never). 12 clips scan ON vs OFF: identical correct/wrong on every clip, OFF
+  faster only where there is long no-target time (17.8 -> 18.6 FPS). Switched off
+  (`zoom_scan: false`); the lost-target zoom and the magnifier are unchanged. (D) other confirmed
+  drones on the lock and re-acquire frames are now rivals too (they were only recorded on the
+  frames in between); unconfirmed boxes still never count (ByteTrack can give our own drone a 2nd
+  ID). Replay on 17 saved runs: 0 frames changed, a guard for a rare case. The bird returning with
+  a new, unconfirmed ID stays a known limitation.
