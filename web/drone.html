@@ -452,10 +452,10 @@ async function refresh() {
   running = s.running;
   // page opened or reloaded during a run: connect to the video by itself
   if (s.running && $("stream").style.display !== "block") showStream();
-  const word = s.error ? "ERROR" : !s.running ? "STOPPED" : s.paused ? "PAUSED" : "RUNNING";
+  const word = s.error ? "ERROR" : !s.running ? "STOPPED" : s.stopping ? "STOPPING" : s.paused ? "PAUSED" : "RUNNING";
   $("runState").textContent = word;
   $("runState").style.color = word === "RUNNING" ? "#FF453A" : word === "PAUSED" ? "#FFD60A" : "#DCE8E4";
-  $("sysWord").textContent = word === "RUNNING" ? "TRACKING" : word === "PAUSED" ? "PAUSED" : word === "ERROR" ? "FAULT" : "STANDBY";
+  $("sysWord").textContent = word === "RUNNING" ? "TRACKING" : word === "PAUSED" ? "PAUSED" : word === "STOPPING" ? "STOPPING…" : word === "ERROR" ? "FAULT" : "STANDBY";
   $("sysDot").className = "dot" + (word === "RUNNING" ? " live" : word === "PAUSED" ? " paused" : word === "ERROR" ? "" : " ok");
   $("sysChip").className = "chip" + (word === "STOPPED" ? " ok" : "");
   $("stage").classList.toggle("live", s.running);
@@ -464,7 +464,7 @@ async function refresh() {
   $("sourceLabel").textContent = s.source ? (s.source === "camera:0" ? "Camera 0 (live)" : s.source) : "No video running";
   $("pauseBtn").textContent = s.paused ? "Play" : "Pause";
   $("pauseBtn").disabled = !s.running;
-  $("stopBtn").disabled = !s.running;
+  $("stopBtn").disabled = !s.running || s.stopping;
   $("startBtn").disabled = s.running || !picked;
   OPTIONS.forEach((k) => { $("opt-" + k).disabled = s.running; });
   if (s.error) showError("The tracker stopped: " + s.error);
