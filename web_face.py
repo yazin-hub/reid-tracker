@@ -45,9 +45,15 @@ def make_session(worker: FaceWorker) -> web_drone.DroneSession:
 
 
 def make_router(session: web_drone.DroneSession, clips_dir: Path,
-                busy: Callable[[], str | None] | None = None) -> APIRouter:
-    """clips_dir: face clips (only names from it, never a path). busy: see web_drone."""
+                busy: Callable[[], str | None] | None = None,
+                shown: tuple[str, ...] | None = None) -> APIRouter:
+    """clips_dir: face clips (only names from it, never a path). busy: see web_drone.
+    shown: only these clip names are listed and may start (None = every clip)."""
     router = APIRouter(prefix="/face")
+
+    def listed() -> list[str]:
+        names = web_drone.list_clips(clips_dir)
+        return names if shown is None else [n for n in names if n in shown]
 
     def running_link() -> web_drone.WebLink:
         if not session.is_running or session.link is None:
@@ -56,14 +62,14 @@ def make_router(session: web_drone.DroneSession, clips_dir: Path,
 
     @router.get("/clips")
     def clips() -> dict[str, list[str]]:
-        return {"clips": web_drone.list_clips(clips_dir)}
+        return {"clips": listed()}
 
     @router.post("/start")
     def start(body: web_drone.StartBody) -> dict[str, str]:
         if body.source.startswith(web_drone.UPLOAD_PREFIX):
             raise HTTPException(404, f"unknown source {body.source!r}")
         source = web_drone.resolve_source(body.source, clips_dir)
-        if source is None:
+        if source is None or (isinstance(source, Path) and body.source not in listed()):
             raise HTTPException(404, f"unknown source {body.source!r}")
         web_drone.refuse_if_busy(busy)
         try:
