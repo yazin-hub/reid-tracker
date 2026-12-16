@@ -175,6 +175,8 @@ class DroneSession:
                 self.last_folder, self.last_video = result.parent, result.name
         except BaseException as error:  # noqa: BLE001 - shown on the page via /drone/state
             self.error = str(error) or type(error).__name__
+            if link.output is not None:  # crashed after saving: keep its files reachable
+                self.last_folder, self.last_video = link.output.parent, link.output.name
         finally:
             with link._changed:
                 link._changed.notify_all()  # wake the stream so it sees the end

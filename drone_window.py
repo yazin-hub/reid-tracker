@@ -22,6 +22,7 @@ WHAT TO CHECK IF IT BREAKS
 
 import threading
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import cv2
@@ -104,6 +105,7 @@ class LiveLink:
         self.paused = False
         self.stopped = False
         self.status: dict | None = None  # numbers for a web page (the OpenCV window ignores it)
+        self.output: Path | None = None  # where the run saves tracked.mp4 + CSVs (set early)
 
     # worker side ----------------------------------------------------------------------
     def publish(self, picture: object, info: object | None = None,

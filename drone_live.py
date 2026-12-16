@@ -366,6 +366,8 @@ def run(
         raise SystemExit(f"cannot open {video}")
     fps_in = cap.get(cv2.CAP_PROP_FPS) or 30.0
     video_name = "tracked-crosshair.mp4" if style.crosshair else "tracked.mp4"
+    if link is not None:
+        link.output = out_dir / video_name  # known before any crash (web page finds the CSVs)
     tracking = drone_track.Tracking()
     trail: tuple[drone_track.Point, ...] = ()
     writer, rows, boxes, times, clicks = None, [], [], [], []
