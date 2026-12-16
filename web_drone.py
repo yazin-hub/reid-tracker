@@ -8,6 +8,8 @@ WHAT IT DOES
       GET  /drone/stream  the drawn pictures as MJPEG (an <img> tag shows it live)
       POST /drone/click   {"x": 0.5, "y": 0.5} = where on the picture, as fractions
       POST /drone/pause   toggles pause;  POST /drone/stop;  GET /drone/state
+      GET  /drone/files/<name>  a file of the LAST finished run (only RESULT_FILES)
+      POST /drone/open-folder   show that run's folder in Finder
 
 WHY FRACTIONS FOR CLICKS
     The browser shows the picture at any size. 0..1 fractions times the real frame
@@ -28,7 +30,7 @@ from typing import Any
 import cv2
 import numpy as np
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 import drone_window
@@ -39,6 +41,8 @@ JPEG_QUALITY = 80
 STREAM_WAIT_S = 0.5   # how long the stream waits for a new picture before re-checking
 STOP_WAIT_S = 10.0    # how long Stop waits for the worker to save its video + CSVs
 BOUNDARY = "frame"
+# the only files the page may open, and only from the last run's folder
+RESULT_FILES = ("tracked.mp4", "tracked-crosshair.mp4", "frames.csv", "boxes.csv")
 
 Source = int | Path
 
@@ -93,6 +97,8 @@ class DroneSession:
         self.source: str | None = None
         self.error: str | None = None
         self.options = Options()
+        self.last_folder: Path | None = None  # results folder of the last finished run
+        self.last_video: str | None = None    # the video THIS run wrote (not an older one)
 
     @property
     def is_running(self) -> bool:
@@ -111,6 +117,7 @@ class DroneSession:
             link = WebLink()
             self.link, self.source, self.error = link, label, None
             self.options = options or Options()
+            self.last_folder = None  # the new run will write (over) its own files
             self._thread = threading.Thread(target=self._run,
                                             args=(source, link, self.options),
                                             name="web-drone-worker", daemon=True)
@@ -119,7 +126,9 @@ class DroneSession:
     def _run(self, source: Source, link: WebLink, options: Options) -> None:
         # BaseException: drone_live raises SystemExit for "cannot open video"
         try:
-            self._worker(source, link, options)
+            result = self._worker(source, link, options)
+            if isinstance(result, Path):
+                self.last_folder, self.last_video = result.parent, result.name
         except BaseException as error:  # noqa: BLE001 - shown on the page via /drone/state
             self.error = str(error) or type(error).__name__
         finally:
@@ -134,6 +143,21 @@ class DroneSession:
         if thread is not None:
             thread.join(STOP_WAIT_S)
 
+    def result_file(self, name: str) -> Path | None:
+        """A result file of the last run, or None (unknown name, missing, or still running)."""
+        if self.last_folder is None or name not in RESULT_FILES:
+            return None
+        if name.endswith(".mp4") and name != self.last_video:
+            return None  # e.g. tracked-crosshair.mp4 left over from an earlier run
+        path = self.last_folder / name
+        return path if path.is_file() else None
+
+    def last_run(self) -> dict[str, Any] | None:
+        if self.last_folder is None or self.is_running:
+            return None
+        files = [n for n in RESULT_FILES if self.result_file(n) is not None]
+        return {"folder": str(self.last_folder), "files": files}
+
     def state(self) -> dict[str, Any]:
         link = self.link
         return {
@@ -143,6 +167,7 @@ class DroneSession:
             "error": self.error,
             "frame_size": self.frame_size,
             "options": self.options.model_dump(),
+            "last_run": self.last_run(),
         }
 
 
@@ -185,7 +210,9 @@ def mjpeg(link: WebLink, running: Callable[[], bool]) -> Iterator[bytes]:
             return
 
 
-def make_router(session: DroneSession, clips_dir: Path) -> APIRouter:
+def make_router(session: DroneSession, clips_dir: Path,
+                opener: Callable[[Path], Any] | None = None) -> APIRouter:
+    """opener: shows a folder to the user (Finder on a Mac); None = not available."""
     router = APIRouter(prefix="/drone")
 
     def running_link() -> WebLink:
@@ -232,6 +259,23 @@ def make_router(session: DroneSession, clips_dir: Path) -> APIRouter:
     @router.get("/state")
     def state() -> dict[str, Any]:
         return session.state()
+
+    @router.get("/files/{name}")
+    def result_file(name: str) -> FileResponse:
+        path = session.result_file(name)
+        if path is None:
+            raise HTTPException(404, "no such file in the last run")
+        return FileResponse(path)
+
+    @router.post("/open-folder")
+    def open_folder() -> dict[str, str]:
+        last = session.last_run()
+        if last is None:
+            raise HTTPException(409, "no finished run yet")
+        if opener is None:
+            raise HTTPException(501, "opening folders is not available here")
+        opener(Path(last["folder"]))
+        return {"opened": last["folder"]}
 
     @router.get("/stream")
     def stream() -> StreamingResponse:

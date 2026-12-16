@@ -208,3 +208,83 @@ def test_start_rejects_unknown_switch(idle):
     client, _ = idle
     body = {"source": "a.mp4", "options": {"laser": True}}
     assert client.post("/drone/start", json=body).status_code == 422
+
+
+# --- last run: its files can be opened from the page --------------------------
+
+
+def make_run_client(tmp_path, clips_dir, opened):
+    run_dir = tmp_path / "results" / "a"
+    run_dir.mkdir(parents=True)
+    (run_dir / "tracked.mp4").write_bytes(b"video")
+    (run_dir / "frames.csv").write_text("frame,state\n0,SEARCHING\n")
+    (run_dir / "secret.txt").write_text("not for the page")
+
+    def finished_worker(video, link, options):
+        link.publish(FRAME, ("info",))
+        return run_dir / "tracked.mp4"
+
+    session = web_drone.DroneSession(finished_worker)
+    app = FastAPI()
+    app.include_router(web_drone.make_router(session, clips_dir, opener=opened.append))
+    return TestClient(app), session, run_dir
+
+
+def test_last_run_lists_only_the_result_files_that_exist(tmp_path, clips_dir):
+    client, session, run_dir = make_run_client(tmp_path, clips_dir, [])
+    assert client.get("/drone/state").json()["last_run"] is None
+    client.post("/drone/start", json={"source": "a.mp4"})
+    assert wait_until(lambda: not session.is_running)
+    last = client.get("/drone/state").json()["last_run"]
+    assert last == {"folder": str(run_dir), "files": ["tracked.mp4", "frames.csv"]}
+
+
+def test_result_file_can_be_opened(tmp_path, clips_dir):
+    client, session, _ = make_run_client(tmp_path, clips_dir, [])
+    client.post("/drone/start", json={"source": "a.mp4"})
+    assert wait_until(lambda: not session.is_running)
+    r = client.get("/drone/files/frames.csv")
+    assert r.status_code == 200
+    assert "SEARCHING" in r.text
+
+
+@pytest.mark.parametrize("name", ["secret.txt", "boxes.csv", "..%2Fsecret.txt"])
+def test_other_files_cannot_be_opened(tmp_path, clips_dir, name):
+    client, session, _ = make_run_client(tmp_path, clips_dir, [])
+    client.post("/drone/start", json={"source": "a.mp4"})
+    assert wait_until(lambda: not session.is_running)
+    assert client.get(f"/drone/files/{name}").status_code == 404
+
+
+def test_files_before_any_run_is_404(idle):
+    client, _ = idle
+    assert client.get("/drone/files/frames.csv").status_code == 404
+
+
+def test_show_in_finder_opens_the_run_folder(tmp_path, clips_dir):
+    opened = []
+    client, session, run_dir = make_run_client(tmp_path, clips_dir, opened)
+    assert client.post("/drone/open-folder").status_code == 409  # no run yet
+    client.post("/drone/start", json={"source": "a.mp4"})
+    assert wait_until(lambda: not session.is_running)
+    assert client.post("/drone/open-folder").status_code == 200
+    assert opened == [run_dir]
+
+
+def test_a_new_start_forgets_the_old_run(tmp_path, clips_dir):
+    client, session, _ = make_run_client(tmp_path, clips_dir, [])
+    client.post("/drone/start", json={"source": "a.mp4"})
+    assert wait_until(lambda: not session.is_running)
+    session._worker = idle_worker
+    client.post("/drone/start", json={"source": "a.mp4"})
+    assert client.get("/drone/state").json()["last_run"] is None
+    session.stop()
+
+
+def test_an_old_video_from_another_run_is_not_listed(tmp_path, clips_dir):
+    client, session, run_dir = make_run_client(tmp_path, clips_dir, [])
+    (run_dir / "tracked-crosshair.mp4").write_bytes(b"old run")
+    client.post("/drone/start", json={"source": "a.mp4"})
+    assert wait_until(lambda: not session.is_running)
+    assert "tracked-crosshair.mp4" not in client.get("/drone/state").json()["last_run"]["files"]
+    assert client.get("/drone/files/tracked-crosshair.mp4").status_code == 404

@@ -3,6 +3,7 @@
 Run:  .venv/bin/uvicorn web_app:app      then open http://127.0.0.1:8000
 Only for this Mac (127.0.0.1): it can open the camera and local videos.
 """
+import subprocess
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -20,7 +21,7 @@ CLIPS_DIR = Path.home() / "Desktop/omokai/drone/own-test-clips"  # test videos, 
 
 
 def run_drone(source: web_drone.Source, link: drone_window.LiveLink,
-              options: web_drone.Options) -> None:
+              options: web_drone.Options) -> Path:
     """The real worker: the whole drone system (drone_live.run) on one video or camera."""
     cfg = yaml.safe_load(drone_live.CONFIG_PATH.read_text())["track"]
     cfg = {**cfg, "magnifier": options.magnifier}
@@ -28,8 +29,13 @@ def run_drone(source: web_drone.Source, link: drone_window.LiveLink,
         "show_ids": options.show_ids, "crosshair": options.crosshair,
         "show_trail": options.trail,
     }
-    drone_live.run(Path(str(source)), cfg, switches, None, link=link,
-                   realtime=options.realtime)
+    return drone_live.run(Path(str(source)), cfg, switches, None, link=link,
+                          realtime=options.realtime)
+
+
+def show_in_finder(folder: Path) -> None:
+    """macOS `open`: shows the folder in Finder (a fixed command, no shell)."""
+    subprocess.run(["open", str(folder)], check=False)
 
 
 drone_session = web_drone.DroneSession(run_drone)
@@ -42,7 +48,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="Live Re-ID Tracker", lifespan=lifespan)
-app.include_router(web_drone.make_router(drone_session, CLIPS_DIR))
+app.include_router(web_drone.make_router(drone_session, CLIPS_DIR, opener=show_in_finder))
 
 
 def page(name: str) -> str:

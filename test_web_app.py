@@ -96,3 +96,19 @@ def test_drone_page_loads_with_stream_and_controls():
     for part in ('id="stream"', "/drone/start", "/drone/click", "/drone/pause",
                  "/drone/stop", "/drone/state", 'href="/"'):
         assert part in html, part
+
+
+def test_drone_page_has_the_last_run_card():
+    html = client.get("/drone").text
+    assert 'id="lastRun"' in html
+    assert "/drone/open-folder" in html
+    assert "/drone/files/" in html
+
+
+def test_show_in_finder_uses_macos_open(monkeypatch):
+    import web_app as wa
+
+    calls = []
+    monkeypatch.setattr(wa.subprocess, "run", lambda args, check: calls.append(args))
+    wa.show_in_finder(wa.Path("/some/folder"))
+    assert calls == [["open", "/some/folder"]]
