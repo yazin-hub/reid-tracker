@@ -288,3 +288,15 @@ def test_an_old_video_from_another_run_is_not_listed(tmp_path, clips_dir):
     assert wait_until(lambda: not session.is_running)
     assert "tracked-crosshair.mp4" not in client.get("/drone/state").json()["last_run"]["files"]
     assert client.get("/drone/files/tracked-crosshair.mp4").status_code == 404
+
+
+def test_report_data_of_the_last_run(tmp_path, clips_dir):
+    client, session, _ = make_run_client(tmp_path, clips_dir, [])
+    assert client.get("/drone/report/data").status_code == 404  # no run yet
+    client.post("/drone/start", json={"source": "a.mp4"})
+    assert wait_until(lambda: not session.is_running)
+    data = client.get("/drone/report/data").json()
+    assert data["summary"]["pages"] == 1
+    assert data["source"] == "a.mp4"
+    [event] = data["events"]             # one SEARCHING row
+    assert "no drone" in event["text"].lower()
