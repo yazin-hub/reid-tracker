@@ -46,12 +46,31 @@ def test_real_worker_passes_the_source_and_link_to_drone_live(monkeypatch):
 
     seen = {}
 
-    def fake_run(video, cfg, switches, max_frames, weights=None, name=None, link=None):
-        seen.update(video=str(video), link=link, max_frames=max_frames)
+    def fake_run(video, cfg, switches, max_frames, weights=None, name=None, link=None,
+                 realtime=False):
+        seen.update(video=str(video), link=link, max_frames=max_frames, realtime=realtime)
 
     monkeypatch.setattr(wa.drone_live, "run", fake_run)
     wa.run_drone(0, "LINK", wa.web_drone.Options())
-    assert seen == {"video": "0", "link": "LINK", "max_frames": None}
+    assert seen == {"video": "0", "link": "LINK", "max_frames": None, "realtime": False}
+
+
+def test_real_worker_passes_the_realtime_switch(monkeypatch):
+    import web_app as wa
+
+    seen = {}
+
+    def fake_run(video, cfg, switches, max_frames, weights=None, name=None, link=None,
+                 realtime=False):
+        seen["realtime"] = realtime
+
+    monkeypatch.setattr(wa.drone_live, "run", fake_run)
+    wa.run_drone(0, "LINK", wa.web_drone.Options(realtime=True))
+    assert seen == {"realtime": True}
+
+
+def test_drone_page_has_the_realtime_switch():
+    assert 'id="opt-realtime"' in client.get("/drone").text
 
 
 def test_real_worker_turns_options_into_switches_and_magnifier(monkeypatch):
@@ -59,7 +78,8 @@ def test_real_worker_turns_options_into_switches_and_magnifier(monkeypatch):
 
     seen = {}
 
-    def fake_run(video, cfg, switches, max_frames, weights=None, name=None, link=None):
+    def fake_run(video, cfg, switches, max_frames, weights=None, name=None, link=None,
+                 realtime=False):
         seen.update(switches=switches, magnifier=cfg["magnifier"])
 
     monkeypatch.setattr(wa.drone_live, "run", fake_run)

@@ -52,6 +52,7 @@ class Options(BaseModel):
     crosshair: bool = False
     magnifier: bool = True
     show_ids: bool = False
+    realtime: bool = False  # video files: skip pages to play at true speed (demo only)
 
 
 Worker = Callable[[Source, drone_window.LiveLink, Options], Any]

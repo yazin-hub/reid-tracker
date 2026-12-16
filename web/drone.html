@@ -116,14 +116,17 @@
       <label class="sw">Crosshair<input type="checkbox" id="opt-crosshair"></label>
       <label class="sw">Magnifier<input type="checkbox" id="opt-magnifier" checked></label>
       <label class="sw">Show track numbers<input type="checkbox" id="opt-show_ids"></label>
-      <div class="note" style="margin-bottom:10px">Switches are used when you press Start.</div>
+      <label class="sw">Real time (skip frames)<input type="checkbox" id="opt-realtime"></label>
+      <div class="note" style="margin-bottom:10px">Switches are used when you press Start.
+        Real time: video files play at true speed by skipping frames the Mac cannot keep up
+        with (a camera always does this). Keep it off for measurements.</div>
     </div>
   </aside>
 </main>
 
 <script>
 const $ = (id) => document.getElementById(id);
-const OPTIONS = ["trail", "crosshair", "magnifier", "show_ids"];
+const OPTIONS = ["trail", "crosshair", "magnifier", "show_ids", "realtime"];
 let picked = null;
 let running = false;
 

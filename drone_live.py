@@ -12,6 +12,10 @@ WHAT IT DOES
     <video> is a file, or a camera number (0 = webcam) for a live feed.
     --window shows the picture while it runs: click a drone to follow it (also while
     paused), space = pause, q = quit (drone_window.py).
+    --realtime (video files only): when the computer is slower than the video, skip
+    pages so it plays at true speed, like a camera does. CSV "frame" = the real page
+    number, the saved video keeps the clip's length. OFF for measurements: which pages
+    are skipped depends on how fast the Mac is at that moment (not repeatable).
 
 INPUTS
     drone_config.yaml -> the `track:` section (all numbers and colours).
@@ -62,6 +66,9 @@ CSV_FIELDS = ["frame", "state", "target_id", "tracks", "confirmed", "frames_lost
 BOX_FIELDS = ["frame", "track_id", "x1", "y1", "x2", "y2", "conf", "confirmed", "is_target"]
 
 
+clock = time.monotonic  # real-time switch: replaced by a fake clock in the tests
+sleep = time.sleep
+
 MAGNIFIER_SHARE = 0.35  # magnifier side = this share of the picture's shorter side
 MAGNIFIER_FACTOR = 3    # how many times the magnifier enlarges
 
@@ -103,11 +110,39 @@ def settings_from_config(
     return confirm, lost, style
 
 
-def next_tracked_frames(previous: int, has_target: bool, new_lock: bool) -> int:
-    """How long the current target has been tracked (frames), for the top bar."""
+def next_tracked_frames(previous: int, has_target: bool, new_lock: bool, step: int = 1) -> int:
+    """How long the current target has been tracked (video pages), for the top bar.
+
+    step: video pages since the last looked-at page (more than 1 when pages were skipped).
+    """
     if not has_target:
         return 0
-    return 1 if new_lock else previous + 1
+    return 1 if new_lock else previous + step
+
+
+def use_realtime(realtime: bool, video: Path) -> bool:
+    """Skipping only makes sense for files: a camera already gives the newest picture."""
+    return realtime and not str(video).isdigit()
+
+
+def realtime_plan(next_pos: int, anchor_pos: int, elapsed: float, fps: float) -> tuple[int, float]:
+    """(pages to skip, seconds to wait) so page next_pos is shown at its true time.
+
+    anchor_pos was shown `elapsed` seconds ago. Behind -> skip up to the page that is due;
+    early (fast computer) -> wait, so the video never runs faster than real speed either.
+    """
+    due = anchor_pos + int(elapsed * fps + 1e-9)
+    if next_pos <= due:
+        return due - next_pos, 0.0
+    return 0, (next_pos - anchor_pos) / fps - elapsed
+
+
+def skip_pages(cap: cv2.VideoCapture, count: int) -> int:
+    """Throw away `count` pages (grab = no picture made). Returns how many really existed."""
+    for done in range(count):
+        if not cap.grab():
+            return done
+    return count
 
 
 def box_rows(
@@ -260,6 +295,7 @@ def run(
     weights: Path | None = None,
     name: str | None = None,
     link: drone_window.LiveLink | None = None,
+    realtime: bool = False,
 ) -> Path:
     """switches: show_ids / crosshair / show_trail (None = use the config).
 
@@ -269,6 +305,7 @@ def run(
     called visible.mp4, so they pass their clip name).
     link: set when a window is shown (run_live): this loop then runs in a worker thread,
     publishes each drawn picture, takes clicks from it and waits while paused.
+    realtime: skip pages when slower than the video (files only, see the top of the file).
     """
     from ultralytics import YOLO  # heavy import: only when a video is really run
 
@@ -297,13 +334,23 @@ def run(
     trail: tuple[drone_track.Point, ...] = ()
     writer, rows, boxes, times = None, [], [], []
     frame_idx, tracked_frames, hold_left = 0, 0, 0
+    realtime = use_realtime(realtime, video)
+    page = -1  # the real video page number of the frame being worked on
+    anchor: tuple[int, float] | None = None  # (page, clock) that real time counts from
     click_hold = int(cfg.get("click_hold_frames", 10))
     pending: drone_track.PendingClick | None = None
     try:
         while max_frames is None or frame_idx < max_frames:
+            step = 1
+            if realtime and anchor is not None:
+                skip, wait = realtime_plan(page + 1, anchor[0], clock() - anchor[1], fps_in)
+                if wait > 0:
+                    sleep(wait)
+                step += skip_pages(cap, skip)
             ok, frame = cap.read()
             if not ok:
                 break
+            page += step
             click = None if link is None else link.take_click()
             if link is not None and click is not None:  # judged on the picture the user SAW (not the next one)
                 seen_idx, shown, shown_confirmed = link.clicked_on() or (0, [], set())
@@ -331,7 +378,7 @@ def run(
                                               style.trail_length)
             state = drone_track.track_state(tracking.memory, tracking.history, lost)
             tracked_frames = next_tracked_frames(
-                tracked_frames, tracking.memory.target_id is not None, tracking.new_lock
+                tracked_frames, tracking.memory.target_id is not None, tracking.new_lock, step
             )
             shapes = drone_render.plan_shapes(tracks, set(tracking.confirmed), tracking.memory,
                                               lost, style, fps_in)
@@ -352,18 +399,23 @@ def run(
             if writer is None:
                 writer = open_writer(out_dir / video_name, fps_in,
                                      (small.shape[1], small.shape[0]))
-            writer.write(small)
-            boxes += box_rows(frame_idx, tracks, set(tracking.confirmed),
+            for _ in range(step):  # skipped pages repeat the last picture: same length
+                writer.write(small)
+            boxes += box_rows(page, tracks, set(tracking.confirmed),
                               tracking.memory.target_id)
-            rows.append([frame_idx, state.value, tracking.memory.target_id, len(tracks),
+            rows.append([page, state.value, tracking.memory.target_id, len(tracks),
                          len(tracking.confirmed), tracking.memory.frames_lost])
             frame_idx += 1
+            if anchor is None:
+                anchor = (page, clock())  # after the first page: model warm-up is not "late"
             if link is not None:
-                link.publish(drawn, (frame_idx - 1, tracks, set(tracking.confirmed)))
+                link.publish(drawn, (page, tracks, set(tracking.confirmed)))
                 was_paused = link.paused
                 if not link.wait_for_go():
                     break
                 drop_stale_frames(cap, video, was_paused)
+                if was_paused:
+                    anchor = (page, clock())  # time stood still while paused
     finally:
         cap.release()
         if writer is not None:
@@ -426,6 +478,9 @@ def parse_args() -> argparse.Namespace:
                         help="demo: show the zoomed piece enlarged in the top-right corner")
     parser.add_argument("--show-zoom", action="store_true",
                         help="debug: draw where the zoom looked (thin grey squares)")
+    parser.add_argument("--realtime", action="store_true",
+                        help="video files: skip pages when slower than the video (demo, "
+                             "not for measurements)")
     parser.add_argument("--window", action="store_true",
                         help="show the video live: click = follow, space = pause, q = quit")
     return parser.parse_args()
@@ -449,6 +504,7 @@ if __name__ == "__main__":
         track_cfg = {**track_cfg, "zoom_scan": False}
     if args.window:
         run_live(lambda link: run(args.video, track_cfg, switches, args.max_frames,
-                                  args.weights, args.name, link))
+                                  args.weights, args.name, link, args.realtime))
     else:
-        run(args.video, track_cfg, switches, args.max_frames, args.weights, args.name)
+        run(args.video, track_cfg, switches, args.max_frames, args.weights, args.name,
+            realtime=args.realtime)

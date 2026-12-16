@@ -28,7 +28,8 @@ def run_drone(source: web_drone.Source, link: drone_window.LiveLink,
         "show_ids": options.show_ids, "crosshair": options.crosshair,
         "show_trail": options.trail,
     }
-    drone_live.run(Path(str(source)), cfg, switches, None, link=link)
+    drone_live.run(Path(str(source)), cfg, switches, None, link=link,
+                   realtime=options.realtime)
 
 
 drone_session = web_drone.DroneSession(run_drone)
