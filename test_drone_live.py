@@ -18,6 +18,7 @@ import pytest
 import yaml
 
 import drone_live
+import drone_window
 import tracker
 
 CONFIG = {
@@ -474,3 +475,31 @@ def test_run_publishes_a_status_with_every_picture(monkeypatch, tmp_path):
     drone_live.run(video, {**cfg, "zoom": False}, {}, None, name="status", link=Recorder())
     assert [s["page"] for s in seen] == [0, 1, 2]
     assert seen[0]["state"] == "SEARCHING"
+
+
+def test_run_tells_the_link_where_its_files_go_even_if_it_crashes(monkeypatch, tmp_path):
+    """Review finding 3: the web page must find a crashed run's CSVs."""
+    video = tmp_path / "clip.mp4"
+    writer = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*"mp4v"), 30, (64, 48))
+    for _ in range(5):
+        writer.write(np.zeros((48, 64, 3), dtype=np.uint8))
+    writer.release()
+    calls = []
+
+    def detector_breaks_on_frame_2(*args):
+        calls.append(1)
+        if len(calls) == 3:
+            raise RuntimeError("detector broke")
+        return []
+
+    monkeypatch.setitem(sys.modules, "ultralytics", SimpleNamespace(YOLO=lambda path: None))
+    monkeypatch.setattr(drone_live, "detect_with_zoom", detector_breaks_on_frame_2)
+    monkeypatch.setattr(drone_live, "RESULTS", tmp_path / "results")
+    cfg = yaml.safe_load(drone_live.CONFIG_PATH.read_text())["track"]
+    link = drone_window.LiveLink()
+
+    with pytest.raises(RuntimeError, match="detector broke"):
+        drone_live.run(video, {**cfg, "zoom": False}, {}, None, name="crash", link=link)
+    assert link.output is not None
+    assert link.output.name == "tracked.mp4"
+    assert (link.output.parent / "frames.csv").is_file()

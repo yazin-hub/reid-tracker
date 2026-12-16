@@ -379,3 +379,32 @@ def test_stop_says_stopped_when_it_really_stopped(idle):
     client, _ = idle
     client.post("/drone/start", json={"source": "a.mp4"})
     assert client.post("/drone/stop").json() == {"stopped": True}
+
+
+# --- review finding 3: a crashed run keeps its files reachable --------------------
+
+def test_crashed_run_still_offers_its_files_and_report(tmp_path, clips_dir):
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+
+    def crash_after_saving(video, link, options):
+        link.output = run_dir / "tracked.mp4"
+        (run_dir / "frames.csv").write_text(
+            "frame,state,target_id,boxes,confirmed,frames_lost\n0,LOCKED,1,1,1,0\n")
+        raise RuntimeError("detector broke")
+
+    client, session = make_client(crash_after_saving, clips_dir)
+    client.post("/drone/start", json={"source": "a.mp4"})
+    session.stop()
+    state = client.get("/drone/state").json()
+    assert state["error"] == "detector broke"
+    assert state["last_run"]["folder"] == str(run_dir)
+    assert "frames.csv" in state["last_run"]["files"]
+    assert client.get("/drone/files/frames.csv").status_code == 200
+
+
+def test_run_that_crashed_before_saving_offers_nothing(clips_dir):
+    client, session = make_client(crashing_worker, clips_dir)
+    client.post("/drone/start", json={"source": "a.mp4"})
+    session.stop()
+    assert client.get("/drone/state").json()["last_run"] is None
