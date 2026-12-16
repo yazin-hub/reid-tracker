@@ -1,20 +1,51 @@
-"""Web app (W1): FastAPI skeleton + Home page.
+"""Web app: FastAPI page for the drone (and later face) tracker.
 
-Run:  .venv/bin/uvicorn web_app:app --reload   then open http://127.0.0.1:8000
+Run:  .venv/bin/uvicorn web_app:app      then open http://127.0.0.1:8000
+Only for this Mac (127.0.0.1): it can open the camera and local videos.
 """
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
+import yaml
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 
-WEB_DIR = Path(__file__).parent / "web"
+import drone_live
+import drone_window
+import web_drone
 
-app = FastAPI(title="Live Re-ID Tracker")
+WEB_DIR = Path(__file__).parent / "web"
+CLIPS_DIR = Path.home() / "Desktop/omokai/drone/own-test-clips"  # test videos, never in git
+
+
+def run_drone(source: web_drone.Source, link: drone_window.LiveLink) -> None:
+    """The real worker: the whole drone system (drone_live.run) on one video or camera."""
+    cfg = yaml.safe_load(drone_live.CONFIG_PATH.read_text())["track"]
+    switches: dict[str, bool | None] = {"show_ids": None, "crosshair": None, "show_trail": None}
+    drone_live.run(Path(str(source)), cfg, switches, None, link=link)
+
+
+drone_session = web_drone.DroneSession(run_drone)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    yield
+    drone_session.stop()  # on server exit the worker saves its video + CSVs first
+
+
+app = FastAPI(title="Live Re-ID Tracker", lifespan=lifespan)
+app.include_router(web_drone.make_router(drone_session, CLIPS_DIR))
+
+
+def page(name: str) -> str:
+    return (WEB_DIR / name).read_text(encoding="utf-8")
 
 
 @app.get("/", response_class=HTMLResponse)
 def home() -> str:
-    return (WEB_DIR / "home.html").read_text(encoding="utf-8")
+    return page("home.html")
 
 
 @app.get("/health")

@@ -1,0 +1,177 @@
+"""W2a: the drone session + its web routes (fake worker, no YOLO)."""
+import time
+
+import numpy as np
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+import web_drone
+
+FRAME = np.zeros((50, 100, 3), dtype=np.uint8)  # 100 wide, 50 high
+
+
+def wait_until(check, seconds=3.0):
+    end = time.time() + seconds
+    while time.time() < end:
+        if check():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+def idle_worker(video, link):
+    """Publishes one picture, then waits until stopped (records any click it gets)."""
+    link.publish(FRAME, ("info",))
+    while not link.stopped:
+        click = link.take_click()
+        if click is not None:
+            idle_worker.clicks.append(click)
+        time.sleep(0.005)
+
+
+def short_worker(video, link):
+    """Publishes 3 pictures and ends by itself."""
+    for _ in range(3):
+        link.publish(FRAME, ("info",))
+        time.sleep(0.02)
+
+
+def crashing_worker(video, link):
+    raise RuntimeError("cannot open video")
+
+
+@pytest.fixture
+def clips_dir(tmp_path):
+    (tmp_path / "a.mp4").write_bytes(b"x")
+    (tmp_path / "b.mov").write_bytes(b"x")
+    (tmp_path / "notes.txt").write_text("not a video")
+    return tmp_path
+
+
+def make_client(worker, clips_dir):
+    idle_worker.clicks = []
+    session = web_drone.DroneSession(worker)
+    app = FastAPI()
+    app.include_router(web_drone.make_router(session, clips_dir))
+    return TestClient(app), session
+
+
+@pytest.fixture
+def idle(clips_dir):
+    client, session = make_client(idle_worker, clips_dir)
+    yield client, session
+    session.stop()
+
+
+def test_clips_lists_only_video_files(idle):
+    client, _ = idle
+    assert client.get("/drone/clips").json() == {"clips": ["a.mp4", "b.mov"]}
+
+
+def test_start_unknown_clip_is_404(idle):
+    client, session = idle
+    assert client.post("/drone/start", json={"source": "nope.mp4"}).status_code == 404
+    assert not session.is_running
+
+
+def test_start_cannot_escape_the_clips_folder(idle):
+    client, _ = idle
+    r = client.post("/drone/start", json={"source": "../secret.mp4"})
+    assert r.status_code == 404
+
+
+def test_start_runs_the_worker_and_state_says_so(idle):
+    client, session = idle
+    assert client.post("/drone/start", json={"source": "a.mp4"}).status_code == 200
+    assert wait_until(lambda: session.is_running)
+    state = client.get("/drone/state").json()
+    assert state["running"] is True
+    assert state["source"] == "a.mp4"
+    assert state["paused"] is False
+
+
+def test_second_start_while_running_is_409(idle):
+    client, _ = idle
+    client.post("/drone/start", json={"source": "a.mp4"})
+    assert client.post("/drone/start", json={"source": "b.mov"}).status_code == 409
+
+
+def test_camera_zero_is_allowed_and_other_cameras_are_not(idle):
+    client, _ = idle
+    assert client.post("/drone/start", json={"source": "camera:0"}).status_code == 200
+    client.post("/drone/stop")
+    assert client.post("/drone/start", json={"source": "camera:7"}).status_code == 404
+
+
+def test_click_scales_fractions_to_frame_pixels(idle):
+    client, session = idle
+    client.post("/drone/start", json={"source": "a.mp4"})
+    assert wait_until(lambda: session.frame_size is not None)
+    r = client.post("/drone/click", json={"x": 0.5, "y": 0.5})
+    assert r.status_code == 200
+    assert wait_until(lambda: idle_worker.clicks)
+    assert idle_worker.clicks[0] == (50.0, 25.0)
+
+
+@pytest.mark.parametrize("body", [{"x": 1.5, "y": 0.5}, {"x": -0.1, "y": 0.5}, {"x": 0.5}])
+def test_click_rejects_bad_numbers(idle, body):
+    client, _ = idle
+    client.post("/drone/start", json={"source": "a.mp4"})
+    assert client.post("/drone/click", json=body).status_code == 422
+
+
+def test_click_without_a_run_is_409(idle):
+    client, _ = idle
+    assert client.post("/drone/click", json={"x": 0.5, "y": 0.5}).status_code == 409
+
+
+def test_pause_toggles_and_is_reported(idle):
+    client, _ = idle
+    client.post("/drone/start", json={"source": "a.mp4"})
+    assert client.post("/drone/pause").json() == {"paused": True}
+    assert client.get("/drone/state").json()["paused"] is True
+    assert client.post("/drone/pause").json() == {"paused": False}
+
+
+def test_pause_without_a_run_is_409(idle):
+    client, _ = idle
+    assert client.post("/drone/pause").status_code == 409
+
+
+def test_stop_ends_the_worker(idle):
+    client, session = idle
+    client.post("/drone/start", json={"source": "a.mp4"})
+    assert client.post("/drone/stop").status_code == 200
+    assert not session.is_running
+
+
+def test_can_start_again_after_stop(idle):
+    client, _ = idle
+    client.post("/drone/start", json={"source": "a.mp4"})
+    client.post("/drone/stop")
+    assert client.post("/drone/start", json={"source": "b.mov"}).status_code == 200
+
+
+def test_worker_crash_is_reported_in_state(clips_dir):
+    client, session = make_client(crashing_worker, clips_dir)
+    client.post("/drone/start", json={"source": "a.mp4"})
+    assert wait_until(lambda: not session.is_running)
+    state = client.get("/drone/state").json()
+    assert state["running"] is False
+    assert "cannot open video" in state["error"]
+
+
+def test_stream_sends_jpeg_pictures_then_ends_with_the_worker(clips_dir):
+    client, _ = make_client(short_worker, clips_dir)
+    client.post("/drone/start", json={"source": "a.mp4"})
+    with client.stream("GET", "/drone/stream") as r:
+        assert r.headers["content-type"].startswith("multipart/x-mixed-replace")
+        body = b"".join(r.iter_bytes())
+    assert b"--frame" in body
+    assert b"\xff\xd8" in body  # JPEG start marker
+
+
+def test_stream_without_a_run_is_409(idle):
+    client, _ = idle
+    assert client.get("/drone/stream").status_code == 409
