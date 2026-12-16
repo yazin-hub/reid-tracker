@@ -450,6 +450,8 @@ async function refresh() {
   let s;
   try { s = await (await fetch("/drone/state")).json(); } catch { return; }
   running = s.running;
+  // page opened or reloaded during a run: connect to the video by itself
+  if (s.running && $("stream").style.display !== "block") showStream();
   const word = s.error ? "ERROR" : !s.running ? "STOPPED" : s.paused ? "PAUSED" : "RUNNING";
   $("runState").textContent = word;
   $("runState").style.color = word === "RUNNING" ? "#FF453A" : word === "PAUSED" ? "#FFD60A" : "#DCE8E4";
