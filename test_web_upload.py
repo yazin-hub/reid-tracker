@@ -159,3 +159,57 @@ def test_start_an_uploaded_clip(tmp_path):
         assert session.source == "upload:mine.mp4"
     finally:
         session.stop()
+
+
+# --- review finding 4: same-name uploads at the same time ----------------------------
+
+def test_two_same_name_uploads_at_once_both_survive(tmp_path, video_bytes):
+    import io
+
+    folder = tmp_path / "uploads"
+    started_second = []
+
+    def check_and_start_another(path):
+        if not started_second:  # while upload 1 is half done, upload 2 of the same name runs
+            started_second.append(web_upload.save_upload(io.BytesIO(video_bytes), "a.mp4", folder))
+        return web_upload.readable_video(path)
+
+    first = web_upload.save_upload(io.BytesIO(video_bytes), "a.mp4", folder,
+                                   can_read=check_and_start_another)
+    assert sorted([first, started_second[0]]) == ["a-2.mp4", "a.mp4"]
+    assert (folder / "a.mp4").read_bytes() == video_bytes
+    assert (folder / "a-2.mp4").read_bytes() == video_bytes
+    assert files(folder / ".incoming") == []
+
+
+def test_name_taken_at_the_last_moment_is_never_overwritten(tmp_path, video_bytes, monkeypatch):
+    import io
+
+    folder = tmp_path / "uploads"
+    real_free_name = web_upload.free_name
+
+    def free_then_someone_takes_it(where, name):
+        chosen = real_free_name(where, name)
+        if chosen == "a.mp4":
+            (where / chosen).write_bytes(b"someone else's file")  # appears just before our move
+        return chosen
+
+    monkeypatch.setattr(web_upload, "free_name", free_then_someone_takes_it)
+    name = web_upload.save_upload(io.BytesIO(video_bytes), "a.mp4", folder)
+    assert name == "a-2.mp4"
+    assert (folder / "a.mp4").read_bytes() == b"someone else's file"
+
+
+def test_gives_up_clearly_when_no_free_name_can_be_found(tmp_path, video_bytes, monkeypatch):
+    import io
+
+    from fastapi import HTTPException
+
+    folder = tmp_path / "uploads"
+    folder.mkdir()
+    (folder / "a.mp4").write_bytes(b"taken")
+    monkeypatch.setattr(web_upload, "free_name", lambda where, name: "a.mp4")  # always taken
+    with pytest.raises(HTTPException) as refused:
+        web_upload.save_upload(io.BytesIO(video_bytes), "a.mp4", folder)
+    assert refused.value.status_code == 409
+    assert files(folder / ".incoming") == []
