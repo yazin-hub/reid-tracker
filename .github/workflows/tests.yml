@@ -32,8 +32,8 @@ jobs:
       - name: Install CPU-only PyTorch (CI has no GPU; much smaller download)
         run: pip install torch==2.15.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cpu
 
-      - name: Install project + dev dependencies
-        run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Install project + dev + web app dependencies
+        run: pip install -r requirements.txt -r requirements-dev.txt -r requirements-web.txt
 
       - name: Lint (ruff)
         run: ruff check .
