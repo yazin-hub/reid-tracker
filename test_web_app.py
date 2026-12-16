@@ -211,3 +211,10 @@ def test_main_takes_another_port(monkeypatch):
     monkeypatch.setattr(wa.uvicorn, "run", lambda app, **kw: seen.update(kw))
     wa.main(["--port", "8011"])
     assert seen["port"] == 8011
+
+
+def test_live_page_puts_status_and_map_first_while_running():
+    html = client.get("/drone").text
+    assert 'id="sourcePanel"' in html and 'class="when-idle"' in html
+    assert "body.running #sourcePanel { order:" in html
+    assert 'document.body.classList.toggle("running", s.running)' in html
