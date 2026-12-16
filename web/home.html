@@ -49,6 +49,8 @@
   .desc { font-size: 14px; color: var(--muted); line-height: 1.55; margin-top: 6px; }
   .cta { font: 600 12px var(--mono); letter-spacing: .16em; text-transform: uppercase; }
   .off { opacity: .5; }
+  .chip.pv { color: var(--other); border-color: rgba(255, 214, 10, .4); }
+  a.panel.face .cta { color: #30D158; }
 
   @media (max-width: 860px) { .hero { grid-template-columns: 1fr; } .scope { max-width: 320px; } }
 </style>
@@ -129,8 +131,8 @@
         </div>
         <div class="cta">Open drone tracker →</div>
       </a>
-      <div class="panel off" style="display:flex;flex-direction:column;gap:16px;padding:22px">
-        <div class="mode-top"><span class="chip off"><span class="dot"></span>OFFLINE</span><span class="chip off">click to choose</span></div>
+      <a class="panel face" href="/face">
+        <div class="mode-top"><span class="chip pv"><span class="dot paused"></span>PREVIEW</span><span class="chip">YuNet · SFace</span></div>
         <div class="pic">
           <svg viewBox="0 0 320 140" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
             <circle cx="110" cy="62" r="20" fill="#14272A"></circle><path d="M78 140 C80 104 140 104 142 140 Z" fill="#14272A"></path>
@@ -143,8 +145,8 @@
           <div class="title">Face re-ID tracker</div>
           <div class="desc">Follows one person (green). If they leave the picture and come back, it checks their face against what it has learned and locks them again.</div>
         </div>
-        <div class="cta muted">Face tracker: coming soon</div>
-      </div>
+        <div class="cta">Open face tracker (preview) →</div>
+      </a>
     </div>
   </section>
 </main>
