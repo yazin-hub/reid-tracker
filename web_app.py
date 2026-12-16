@@ -15,9 +15,12 @@ from fastapi.responses import HTMLResponse
 import drone_live
 import drone_window
 import web_drone
+import web_results
 
 WEB_DIR = Path(__file__).parent / "web"
 CLIPS_DIR = Path.home() / "Desktop/omokai/drone/own-test-clips"  # test videos, never in git
+RESULTS_FILE = Path.home() / "Desktop/omokai/drone/final/web-results.json"  # results: never in git
+DEMO_VIDEOS_DIR = Path.home() / "Desktop/omokai/drone-demo-fixes-one"  # before/after videos
 
 
 def run_drone(source: web_drone.Source, link: drone_window.LiveLink,
@@ -49,6 +52,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="Live Re-ID Tracker", lifespan=lifespan)
 app.include_router(web_drone.make_router(drone_session, CLIPS_DIR, opener=show_in_finder))
+app.include_router(web_results.make_router(RESULTS_FILE, DEMO_VIDEOS_DIR))
 
 
 def page(name: str) -> str:
@@ -68,6 +72,11 @@ def drone_page() -> str:
 @app.get("/drone/report", response_class=HTMLResponse)
 def drone_report_page() -> str:
     return page("report.html")
+
+
+@app.get("/drone/results", response_class=HTMLResponse)
+def drone_results_page() -> str:
+    return page("results.html")
 
 
 @app.get("/health")
