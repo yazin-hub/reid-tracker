@@ -12,6 +12,8 @@ WHAT IT DOES
     Prints every state change (event log) and a timeline row every 15 frames.
     Module 8: the window is drawn by render.py; --log writes one CSV row per frame,
     --snapshots saves a picture on LOST / RE-LOCKED / SUSPECT.
+    Web page (face preview): with `link`, every drawn picture + web_status() goes to the
+    browser instead of an OpenCV window; clicks, pause and stop come back through it.
 
 INPUTS
     config.yaml (all thresholds), --source clip or webcam, optional --click / --target-id,
@@ -26,6 +28,7 @@ WHAT TO CHECK IF IT BREAKS
 
 import argparse
 import csv
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -34,6 +37,7 @@ import cv2
 import numpy as np
 
 import capture  # module 1
+import drone_window  # LiveLink: the mailbox to a web page (same as the drone page)
 import embedder  # module 5
 import gallery  # module 6
 import proposer  # module 2
@@ -282,6 +286,42 @@ def auto_pick(world: World, visible: set[int], wanted: int | None,
     return World(target=state.start(picked))
 
 
+# ---- web page (face preview) -----------------------------------------------------------
+
+def web_status(rec: render.FrameRecord, face_count: int, fps: float) -> dict:
+    """The numbers the face page shows for one picture (plain JSON values)."""
+    def rounded(score: float | None) -> float | None:
+        return None if score is None else round(score, 2)
+    return {"page": rec.frame_idx, "seconds": round(rec.seconds, 2),
+            "state": rec.mode.value, "target_id": rec.target_id, "verdict": rec.verdict,
+            "score": rounded(rec.target_score), "other_id": rec.best_other_id,
+            "other_score": rounded(rec.best_other_score), "faces": face_count,
+            "gallery": rec.gallery, "negatives": rec.negatives, "event": rec.event,
+            "video_fps": fps}
+
+
+def web_click(world: World, point: tuple[float, float],
+              clicked: tuple[list[tracker.Track], float] | None) -> World:
+    """A browser click, judged on the picture the user SAW (its tracks and scale)."""
+    if clicked is None:
+        return world
+    tracks, scale = clicked
+    picked = pick_face(tracks, (int(point[0]), int(point[1])), scale)
+    if picked is None:
+        print(f"web click at {point} hit no face")
+    return new_target(world, picked)
+
+
+def web_step(link: drone_window.LiveLink, world: World, frame: np.ndarray,
+             labels: list[render.FaceLabel], rec: render.FrameRecord,
+             tracks: list[tracker.Track], status: dict, max_height: int) -> World:
+    """Send the drawn picture to the page, then apply a click made on it."""
+    scale = render.fit_scale(frame, max_height)
+    link.publish(render.draw_overlay(frame, labels, rec, scale), (tracks, scale), status)
+    point = link.take_click()
+    return world if point is None else web_click(world, point, link.clicked_on())
+
+
 # ---- main loop --------------------------------------------------------------------------
 
 def handle_keys(world: World, key: int, display: np.ndarray, tracks: list[tracker.Track],
@@ -316,9 +356,12 @@ def save_snapshot(folder: Path, frame: np.ndarray, labels: list[render.FaceLabel
 
 def run(source: capture.Source, config: dict, wanted: int | None,
         show: bool, click: bool, every: int, start: World | None = None,
-        log_path: Path | None = None, snapshot_dir: Path | None = None) -> Report:
+        log_path: Path | None = None, snapshot_dir: Path | None = None,
+        link: drone_window.LiveLink | None = None, realtime: bool = True) -> Report:
     """Run the loop. `start` lets a test begin from an existing gallery.
-    `log_path`: one CSV row per processed frame. `snapshot_dir`: a picture per key event."""
+    `log_path`: one CSV row per processed frame. `snapshot_dir`: a picture per key event.
+    `link`: a web page instead of a window; `realtime`: a video file plays at its own
+    speed there (False = as fast as possible, for tests)."""
     settings = Settings.from_config(config)
     # ByteTrack counts PROCESSED frames, our frame_idx counts VIDEO frames.
     lost_frames = settings.state.lost_frames * every
@@ -334,7 +377,7 @@ def run(source: capture.Source, config: dict, wanted: int | None,
     world = start if start is not None else World()
     events: list[Event] = []
     clicks = select_target.ClickBox()
-    if click:
+    if click and show:  # no window for a web page (macOS: not possible off the main thread)
         cv2.namedWindow(capture.WINDOW_NAME)
         cv2.setMouseCallback(capture.WINDOW_NAME, clicks.on_mouse)
     if snapshot_dir is not None:
@@ -347,8 +390,15 @@ def run(source: capture.Source, config: dict, wanted: int | None,
         log = csv.writer(log_file)
         log.writerow(render.CSV_HEADER)
     frame_idx = 0
+    started = time.monotonic()
+    pace = realtime and isinstance(source, str)  # a webcam paces itself
     try:
         while True:
+            if link is not None:
+                waited_from = time.monotonic()
+                if not link.wait_for_go():
+                    break  # Stop pressed on the page
+                started += time.monotonic() - waited_from  # a pause does not make it rush
             if frame_idx % every != 0:  # --every 2 on a 60 fps clip: process 30 fps
                 if not cap.grab():  # grab() skips a frame without decoding it
                     break
@@ -381,6 +431,11 @@ def run(source: capture.Source, config: dict, wanted: int | None,
             if frame_idx % TIMELINE_EVERY == 0:
                 print(timeline_row(rec, len(faces)))
 
+            if link is not None:
+                world = web_step(link, world, frame, labels, rec, tracks,
+                                 web_status(rec, len(faces), fps), config["display_height"])
+                if pace:  # wait until this frame's moment in the video
+                    time.sleep(max(0.0, started + seconds - time.monotonic()))
             if show:
                 scale = render.fit_scale(frame, config["display_height"])
                 display = render.draw_overlay(frame, labels, rec, scale)
