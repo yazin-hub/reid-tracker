@@ -33,3 +33,22 @@ def test_health_endpoint():
 
 def test_unknown_page_is_404():
     assert client.get("/nope").status_code == 404
+
+
+def test_drone_routes_are_part_of_the_app():
+    state = client.get("/drone/state").json()
+    assert state["running"] is False
+    assert "clips" in client.get("/drone/clips").json()
+
+
+def test_real_worker_passes_the_source_and_link_to_drone_live(monkeypatch):
+    import web_app as wa
+
+    seen = {}
+
+    def fake_run(video, cfg, switches, max_frames, weights=None, name=None, link=None):
+        seen.update(video=str(video), link=link, max_frames=max_frames)
+
+    monkeypatch.setattr(wa.drone_live, "run", fake_run)
+    wa.run_drone(0, "LINK")
+    assert seen == {"video": "0", "link": "LINK", "max_frames": None}
