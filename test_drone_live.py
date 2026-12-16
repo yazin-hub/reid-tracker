@@ -381,3 +381,52 @@ def test_realtime_is_ignored_for_a_camera():
     assert drone_live.use_realtime(True, Path("0")) is False
     assert drone_live.use_realtime(True, Path("clip.mp4")) is True
     assert drone_live.use_realtime(False, Path("clip.mp4")) is False
+
+
+# --- clicks are saved: clicks.csv ----------------------------------------------
+
+
+def test_click_row_names_the_drone_under_the_click_or_empty_sky():
+    aimed = SimpleNamespace(track_id=3)
+    assert drone_live.click_row(12, (10.0, 20.5), aimed) == [12, 10.0, 20.5, 3]
+    assert drone_live.click_row(12, (10.0, 20.5), None) == [12, 10.0, 20.5, ""]
+
+
+def test_clicks_csv_is_always_written_so_an_old_one_never_stays(tmp_path):
+    drone_live.write_csvs(tmp_path, [[0, "SEARCHING", "", 0, 0, 0]], [])
+    assert (tmp_path / "clicks.csv").read_text().splitlines() == ["frame,x,y,aimed_id"]
+
+
+def test_run_saves_a_click_from_the_live_link(monkeypatch, tmp_path):
+    from drone_window import LiveLink
+
+    video = make_clip(tmp_path / "clip.mp4", 3)
+    monkeypatch.setitem(sys.modules, "ultralytics", SimpleNamespace(YOLO=lambda path: None))
+    monkeypatch.setattr(drone_live, "detect_with_zoom", lambda *a: [])
+    monkeypatch.setattr(drone_live, "RESULTS", tmp_path / "results")
+    cfg = yaml.safe_load(drone_live.CONFIG_PATH.read_text())["track"]
+    link = LiveLink()
+    link.add_click((10.0, 20.0))  # waiting before the first page: lands on page 0
+    drone_live.run(video, {**cfg, "zoom": False}, {}, None, name="clicks", link=link)
+    [clicks_csv] = (tmp_path / "results").rglob("clicks.csv")
+    assert clicks_csv.read_text().splitlines() == ["frame,x,y,aimed_id", "0,10.0,20.0,"]
+
+
+def test_a_click_is_saved_at_the_page_the_user_saw(monkeypatch, tmp_path):
+    from drone_window import LiveLink
+
+    video = make_clip(tmp_path / "clip.mp4", 3)
+    monkeypatch.setitem(sys.modules, "ultralytics", SimpleNamespace(YOLO=lambda path: None))
+    monkeypatch.setattr(drone_live, "detect_with_zoom", lambda *a: [])
+    monkeypatch.setattr(drone_live, "RESULTS", tmp_path / "results")
+    cfg = yaml.safe_load(drone_live.CONFIG_PATH.read_text())["track"]
+
+    class SeenEarlier(LiveLink):
+        def clicked_on(self):
+            return (7, [], set())  # the picture on screen was page 7
+
+    link = SeenEarlier()
+    link.add_click((1.0, 2.0))
+    drone_live.run(video, {**cfg, "zoom": False}, {}, None, name="seen", link=link)
+    [clicks_csv] = (tmp_path / "results").rglob("clicks.csv")
+    assert clicks_csv.read_text().splitlines()[1].startswith("7,")

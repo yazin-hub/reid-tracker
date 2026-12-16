@@ -104,6 +104,7 @@
       <div class="raw">
         <a href="/drone/files/frames.csv" class="mono">frames.csv</a>
         <a href="/drone/files/boxes.csv" class="mono">boxes.csv</a>
+        <a href="/drone/files/clicks.csv" class="mono">clicks.csv</a>
         <a id="rawVideo" class="mono"></a>
       </div>
     </div>
@@ -119,7 +120,8 @@ const STATES = {
   "CONFIRMING":  { color: "#4DA3FF", text: "A drone was seen; checking it is real (must show in 3 of 5 pages)." },
   "SEARCHING":   { color: "#2A3342", text: "No drone in view." },
 };
-const colorOf = (state) => (STATES[state] || { color: "#444" }).color;
+const CLICK_COLOR = "#E6EAF0";  // your clicks in the event list (not a tracker state)
+const colorOf = (state) => state === "CLICK" ? CLICK_COLOR : (STATES[state] || { color: "#444" }).color;
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -141,6 +143,7 @@ function tiles(s) {
     ["Times lost", s.times_lost, "longest " + s.longest_lost_s + " s"],
     ["Found again", s.times_found_again, "after being lost or renumbered"],
     ["Pages looked at", s.pages_looked_at, "of " + s.pages + (s.pages_looked_at < s.pages ? " (real time skipped some)" : "")],
+    ["Your clicks", s.clicks, s.clicks ? "white dots in the list" : "none in this run"],
     ["Target numbers", s.target_numbers.length ? s.target_numbers.map((n) => "#" + n).join(" ") : "–", "a new number = renumbered"],
   ];
   $("tiles").replaceChildren(...list.map(([k, v, sub]) => {
