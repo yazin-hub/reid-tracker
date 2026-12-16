@@ -54,6 +54,9 @@
   .sw:last-of-type { border-bottom: 0; }
   .sw input { width: 20px; height: 20px; accent-color: #FF453A; cursor: pointer; }
   .note { font-size: 12px; color: #8C97A8; margin-top: 8px; }
+  .files { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+  .files a { font-size: 13px; }
+  .files .what { color: #8C97A8; font-size: 12px; }
   .error { display: none; margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: #3A1416;
            color: #FFB4AE; font-size: 13px; }
 </style>
@@ -111,6 +114,13 @@
       <div class="note">Target state and speed are shown on the video itself.</div>
     </div>
 
+    <div class="card" id="lastRun" style="display:none">
+      <div class="label">LAST RUN</div>
+      <div class="files" id="runFiles"></div>
+      <button class="btn" id="finderBtn" type="button" style="width:100%">Show in Finder</button>
+      <div class="note mono" id="runFolder" style="overflow-wrap:anywhere"></div>
+    </div>
+
     <div class="card" style="padding:8px 18px">
       <label class="sw">Flight trail<input type="checkbox" id="opt-trail" checked></label>
       <label class="sw">Crosshair<input type="checkbox" id="opt-crosshair"></label>
@@ -129,6 +139,38 @@ const $ = (id) => document.getElementById(id);
 const OPTIONS = ["trail", "crosshair", "magnifier", "show_ids", "realtime"];
 let picked = null;
 let running = false;
+let shownFolder = null;
+const FILE_INFO = {
+  "tracked.mp4": "the video with boxes drawn on it",
+  "tracked-crosshair.mp4": "the video with boxes and crosshair",
+  "frames.csv": "one line per page: what the tracker thought",
+  "boxes.csv": "one line per box: where each drone was",
+};
+
+function showLastRun(last) {
+  $("lastRun").style.display = last ? "block" : "none";
+  const key = last ? last.folder + "|" + last.files.join() : null;
+  if (!last || key === shownFolder) return;
+  shownFolder = key;
+  $("runFiles").replaceChildren(...last.files.map((name) => {
+    const row = document.createElement("div");
+    const link = document.createElement("a");
+    link.href = "/drone/files/" + encodeURIComponent(name);
+    link.target = "_blank";
+    link.className = "mono";
+    link.textContent = name;
+    const what = document.createElement("div");
+    what.className = "what";
+    what.textContent = FILE_INFO[name] || "";
+    row.append(link, what);
+    return row;
+  }));
+  $("runFolder").textContent = last.folder;
+}
+
+async function openFolder() {
+  try { await post("/drone/open-folder"); } catch (e) { showError(e.message); }
+}
 
 function showError(text) {
   $("error").textContent = text || "";
@@ -231,11 +273,13 @@ async function refresh() {
   $("startBtn").disabled = s.running || !picked;
   OPTIONS.forEach((k) => { $("opt-" + k).disabled = s.running; });
   if (s.error) showError("The tracker stopped: " + s.error);
+  showLastRun(s.last_run);
 }
 
 $("startBtn").addEventListener("click", start);
 $("pauseBtn").addEventListener("click", togglePause);
 $("stopBtn").addEventListener("click", stop);
+$("finderBtn").addEventListener("click", openFolder);
 $("stream").addEventListener("click", clickPicture);
 document.querySelectorAll("button").forEach((b) => b.addEventListener("mouseup", () => b.blur()));
 document.addEventListener("keydown", (e) => {
