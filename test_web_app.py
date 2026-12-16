@@ -50,5 +50,29 @@ def test_real_worker_passes_the_source_and_link_to_drone_live(monkeypatch):
         seen.update(video=str(video), link=link, max_frames=max_frames)
 
     monkeypatch.setattr(wa.drone_live, "run", fake_run)
-    wa.run_drone(0, "LINK")
+    wa.run_drone(0, "LINK", wa.web_drone.Options())
     assert seen == {"video": "0", "link": "LINK", "max_frames": None}
+
+
+def test_real_worker_turns_options_into_switches_and_magnifier(monkeypatch):
+    import web_app as wa
+
+    seen = {}
+
+    def fake_run(video, cfg, switches, max_frames, weights=None, name=None, link=None):
+        seen.update(switches=switches, magnifier=cfg["magnifier"])
+
+    monkeypatch.setattr(wa.drone_live, "run", fake_run)
+    opts = wa.web_drone.Options(trail=False, crosshair=True, magnifier=False, show_ids=True)
+    wa.run_drone(0, "LINK", opts)
+    assert seen == {"switches": {"show_ids": True, "crosshair": True, "show_trail": False},
+                    "magnifier": False}
+
+
+def test_drone_page_loads_with_stream_and_controls():
+    r = client.get("/drone")
+    assert r.status_code == 200
+    html = r.text
+    for part in ('id="stream"', "/drone/start", "/drone/click", "/drone/pause",
+                 "/drone/stop", "/drone/state", 'href="/"'):
+        assert part in html, part

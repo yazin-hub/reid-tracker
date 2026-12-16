@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Drone tracker · Live</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  body { margin: 0; background: #0B0E13; color: #E6EAF0; font-family: Inter, system-ui, sans-serif; min-height: 100vh; }
+  a { color: #9FB3C8; } a:hover { color: #E6EAF0; }
+  .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px;
+           padding: 14px 28px; border-bottom: 1px solid #1E2531; background: #0E1218; }
+  .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: #E6EAF0; }
+  .brand .name { font-weight: 700; font-size: 16px; letter-spacing: .08em; }
+  .chip { font-size: 12px; color: #8C97A8; border: 1px solid #2A3342; border-radius: 6px; padding: 3px 8px; }
+  nav { display: flex; flex-wrap: wrap; gap: 4px; }
+  nav a, nav span { text-decoration: none; padding: 10px 16px; border-radius: 8px; font-weight: 500; font-size: 14px; }
+  nav .on { background: #1A212C; color: #E6EAF0; font-weight: 600; }
+  nav .soon { color: #4F5968; cursor: default; }
+  nav .home { border: 1px solid #2A3342; }
+  main { display: flex; flex-wrap: wrap; gap: 20px; padding: 20px 28px; }
+  section.video { flex: 999 1 640px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #4F5968; display: inline-block; }
+  .dot.live { background: #FF453A; } .dot.paused { background: #FFD60A; }
+  .hint { font-size: 13px; color: #8C97A8; }
+  .stage { position: relative; min-height: 380px; border-radius: 12px; border: 1px solid #232B38; background: #1B2533;
+           display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  #stream { display: none; max-width: 100%; max-height: 72vh; cursor: crosshair; }
+  .empty { color: #8C97A8; font-size: 15px; text-align: center; padding: 24px; }
+  .ring { position: absolute; width: 28px; height: 28px; margin: -14px 0 0 -14px; border: 2px solid #FF453A;
+          border-radius: 50%; pointer-events: none; animation: ping .6s ease-out forwards; }
+  @keyframes ping { from { transform: scale(.4); opacity: 1; } to { transform: scale(1.6); opacity: 0; } }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+  .btn { min-height: 44px; padding: 0 18px; border-radius: 8px; font: 600 14px Inter, sans-serif; cursor: pointer;
+         border: 1px solid #2A3342; background: transparent; color: #E6EAF0; }
+  .btn.main { background: #E6EAF0; color: #0B0E13; border: 0; }
+  .btn.go { background: #FF453A; color: #0B0E13; border: 0; width: 100%; margin-top: 12px; }
+  .btn:disabled { opacity: .4; cursor: default; }
+  aside { flex: 1 1 320px; max-width: 420px; display: flex; flex-direction: column; gap: 16px; }
+  .card { background: #131821; border: 1px solid #1E2531; border-radius: 12px; padding: 18px; }
+  .label { font-size: 12px; font-weight: 600; letter-spacing: .1em; color: #8C97A8; margin-bottom: 12px; }
+  .src { width: 100%; min-height: 40px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+         background: transparent; border: 0; border-bottom: 1px solid #1E2531; color: #E6EAF0; font-size: 12px;
+         text-align: left; padding: 0 8px; cursor: pointer; }
+  .src.picked { background: #1A212C; outline: 1px solid #3A4454; }
+  .src .tag { color: #8C97A8; }
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .k { font-size: 12px; color: #8C97A8; } .v { font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
+  .sw { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px;
+        border-bottom: 1px solid #1E2531; cursor: pointer; font-size: 14px; }
+  .sw:last-of-type { border-bottom: 0; }
+  .sw input { width: 20px; height: 20px; accent-color: #FF453A; cursor: pointer; }
+  .note { font-size: 12px; color: #8C97A8; margin-top: 8px; }
+  .error { display: none; margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: #3A1416;
+           color: #FFB4AE; font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="/">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#FF453A" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="3"></circle><path d="M12 1v4M12 19v4M1 12h4M19 12h4"></path></svg>
+    <span class="name">DRONE TRACKER</span>
+    <span class="chip mono">YOLO26-s · 1280</span>
+  </a>
+  <nav aria-label="Pages">
+    <span class="on">Live</span>
+    <span class="soon" title="coming soon">What if?</span>
+    <span class="soon" title="coming soon">Results</span>
+    <a class="home" href="/">← Home</a>
+  </nav>
+</header>
+
+<main>
+  <section class="video" aria-label="Live video">
+    <div class="bar">
+      <div class="row" style="gap:10px">
+        <span id="dot" class="dot"></span>
+        <span id="sourceLabel" style="font-weight:600;font-size:15px">No video running</span>
+      </div>
+      <div class="hint">Click a drone to follow it · Space = pause</div>
+    </div>
+    <div class="stage" id="stage">
+      <div class="empty" id="empty">Pick a camera or a video on the right, then press <b>Start</b>.</div>
+      <img id="stream" alt="Live drone video: the red box is the target, yellow boxes are other drones">
+    </div>
+    <div class="row">
+      <button class="btn main" id="pauseBtn" type="button" disabled>Pause</button>
+      <button class="btn" id="stopBtn" type="button" disabled>Stop</button>
+      <span class="hint">Video and CSV files are saved automatically for every run</span>
+    </div>
+  </section>
+
+  <aside aria-label="Controls">
+    <div class="card">
+      <div class="label">SOURCE</div>
+      <button class="src mono" type="button" data-source="camera:0"><span>Camera 0</span><span class="tag">live</span></button>
+      <div id="clips"></div>
+      <button class="btn go" id="startBtn" type="button" disabled>Start</button>
+      <div class="error" id="error" role="alert"></div>
+    </div>
+
+    <div class="card">
+      <div class="label">STATUS</div>
+      <div class="grid">
+        <div><div class="k">Run</div><div class="v mono" id="runState">STOPPED</div></div>
+        <div><div class="k">Picture</div><div class="v mono" id="picSize">–</div></div>
+      </div>
+      <div class="note">Target state and speed are shown on the video itself.</div>
+    </div>
+
+    <div class="card" style="padding:8px 18px">
+      <label class="sw">Flight trail<input type="checkbox" id="opt-trail" checked></label>
+      <label class="sw">Crosshair<input type="checkbox" id="opt-crosshair"></label>
+      <label class="sw">Magnifier<input type="checkbox" id="opt-magnifier" checked></label>
+      <label class="sw">Show track numbers<input type="checkbox" id="opt-show_ids"></label>
+      <div class="note" style="margin-bottom:10px">Switches are used when you press Start.</div>
+    </div>
+  </aside>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const OPTIONS = ["trail", "crosshair", "magnifier", "show_ids"];
+let picked = null;
+let running = false;
+
+function showError(text) {
+  $("error").textContent = text || "";
+  $("error").style.display = text ? "block" : "none";
+}
+
+async function post(url, body) {
+  const r = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : r.statusText);
+  return data;
+}
+
+function pick(button) {
+  if (running) return;
+  document.querySelectorAll(".src").forEach((b) => b.classList.remove("picked"));
+  button.classList.add("picked");
+  picked = button.dataset.source;
+  $("startBtn").disabled = false;
+}
+
+function addClip(name) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "src mono";
+  b.dataset.source = name;
+  const n = document.createElement("span"); n.textContent = name;
+  const t = document.createElement("span"); t.className = "tag"; t.textContent = "test clip";
+  b.append(n, t);
+  $("clips").append(b);
+}
+
+async function loadClips() {
+  const data = await (await fetch("/drone/clips")).json();
+  data.clips.forEach(addClip);
+  document.querySelectorAll(".src").forEach((b) => b.addEventListener("click", () => pick(b)));
+}
+
+async function start() {
+  showError("");
+  const options = {};
+  OPTIONS.forEach((k) => { options[k] = $("opt-" + k).checked; });
+  try {
+    await post("/drone/start", { source: picked, options });
+  } catch (e) { showError(e.message); return; }
+  $("stream").src = "/drone/stream?t=" + Date.now();
+  $("stream").style.display = "block";
+  $("empty").style.display = "none";
+  refresh();
+}
+
+function ping(e) {
+  const stage = $("stage").getBoundingClientRect();
+  const ring = document.createElement("div");
+  ring.className = "ring";
+  ring.style.left = (e.clientX - stage.left) + "px";
+  ring.style.top = (e.clientY - stage.top) + "px";
+  $("stage").append(ring);
+  setTimeout(() => ring.remove(), 700);
+}
+
+async function clickPicture(e) {
+  if (!running) return;
+  const box = $("stream").getBoundingClientRect();  // the <img> box IS the picture (no bars)
+  const x = (e.clientX - box.left) / box.width;
+  const y = (e.clientY - box.top) / box.height;
+  if (x < 0 || x > 1 || y < 0 || y > 1) return;
+  ping(e);
+  try { await post("/drone/click", { x, y }); } catch (err) { showError(err.message); }
+}
+
+async function togglePause() {
+  if (!running) return;
+  try { await post("/drone/pause"); refresh(); } catch (e) { showError(e.message); }
+}
+
+async function stop() {
+  $("stopBtn").disabled = true;
+  try { await post("/drone/stop"); } catch (e) { showError(e.message); }
+  refresh();
+}
+
+async function refresh() {
+  let s;
+  try { s = await (await fetch("/drone/state")).json(); } catch { return; }
+  running = s.running;
+  const word = s.error ? "ERROR" : !s.running ? "STOPPED" : s.paused ? "PAUSED" : "RUNNING";
+  $("runState").textContent = word;
+  $("runState").style.color = word === "RUNNING" ? "#FF453A" : word === "PAUSED" ? "#FFD60A" : "#E6EAF0";
+  $("picSize").textContent = s.frame_size ? s.frame_size[0] + "×" + s.frame_size[1] : "–";
+  $("dot").className = "dot" + (s.running ? (s.paused ? " paused" : " live") : "");
+  $("sourceLabel").textContent = s.source ? (s.source === "camera:0" ? "Camera 0 (live)" : s.source) : "No video running";
+  $("pauseBtn").textContent = s.paused ? "Play" : "Pause";
+  $("pauseBtn").disabled = !s.running;
+  $("stopBtn").disabled = !s.running;
+  $("startBtn").disabled = s.running || !picked;
+  OPTIONS.forEach((k) => { $("opt-" + k).disabled = s.running; });
+  if (s.error) showError("The tracker stopped: " + s.error);
+}
+
+$("startBtn").addEventListener("click", start);
+$("pauseBtn").addEventListener("click", togglePause);
+$("stopBtn").addEventListener("click", stop);
+$("stream").addEventListener("click", clickPicture);
+document.querySelectorAll("button").forEach((b) => b.addEventListener("mouseup", () => b.blur()));
+document.addEventListener("keydown", (e) => {
+  if (e.code === "Space" && e.target.tagName !== "INPUT") { e.preventDefault(); togglePause(); }
+});
+loadClips().then(refresh);
+setInterval(refresh, 500);
+</script>
+</body>
+</html>

@@ -29,7 +29,7 @@ import cv2
 import numpy as np
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 import drone_window
 
@@ -41,7 +41,20 @@ STOP_WAIT_S = 10.0    # how long Stop waits for the worker to save its video + C
 BOUNDARY = "frame"
 
 Source = int | Path
-Worker = Callable[[Source, drone_window.LiveLink], Any]
+
+
+class Options(BaseModel):
+    """The page's switches, fixed for one run (defaults = the mockup)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")  # unknown switch -> 422
+
+    trail: bool = True
+    crosshair: bool = False
+    magnifier: bool = True
+    show_ids: bool = False
+
+
+Worker = Callable[[Source, drone_window.LiveLink, Options], Any]
 
 
 class WebLink(drone_window.LiveLink):
@@ -78,6 +91,7 @@ class DroneSession:
         self.link: WebLink | None = None
         self.source: str | None = None
         self.error: str | None = None
+        self.options = Options()
 
     @property
     def is_running(self) -> bool:
@@ -89,20 +103,22 @@ class DroneSession:
         picture = None if self.link is None else self.link.picture
         return None if picture is None else (picture.shape[1], picture.shape[0])
 
-    def start(self, label: str, source: Source) -> None:
+    def start(self, label: str, source: Source, options: Options | None = None) -> None:
         with self._lock:
             if self.is_running:
                 raise RuntimeError("already running")
             link = WebLink()
             self.link, self.source, self.error = link, label, None
-            self._thread = threading.Thread(target=self._run, args=(source, link),
+            self.options = options or Options()
+            self._thread = threading.Thread(target=self._run,
+                                            args=(source, link, self.options),
                                             name="web-drone-worker", daemon=True)
             self._thread.start()
 
-    def _run(self, source: Source, link: WebLink) -> None:
+    def _run(self, source: Source, link: WebLink, options: Options) -> None:
         # BaseException: drone_live raises SystemExit for "cannot open video"
         try:
-            self._worker(source, link)
+            self._worker(source, link, options)
         except BaseException as error:  # noqa: BLE001 - shown on the page via /drone/state
             self.error = str(error) or type(error).__name__
         finally:
@@ -125,11 +141,13 @@ class DroneSession:
             "paused": bool(link and link.paused),
             "error": self.error,
             "frame_size": self.frame_size,
+            "options": self.options.model_dump(),
         }
 
 
 class StartBody(BaseModel):
     source: str
+    options: Options = Options()
 
 
 class ClickBody(BaseModel):
@@ -184,7 +202,7 @@ def make_router(session: DroneSession, clips_dir: Path) -> APIRouter:
         if source is None:
             raise HTTPException(404, f"unknown source {body.source!r}")
         try:
-            session.start(body.source, source)
+            session.start(body.source, source, body.options)
         except RuntimeError as error:
             raise HTTPException(409, "already running - press Stop first") from error
         return {"started": body.source}
