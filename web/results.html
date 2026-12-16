@@ -5,99 +5,91 @@
 <title>Drone tracker · Results</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/hud.css">
 <style>
-  body { margin: 0; background: #0B0E13; color: #E6EAF0; font-family: Inter, system-ui, sans-serif; min-height: 100vh; }
-  a { color: #9FB3C8; } a:hover { color: #E6EAF0; }
-  .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
-  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px;
-           padding: 14px 28px; border-bottom: 1px solid #1E2531; background: #0E1218; }
-  .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: #E6EAF0; }
-  .brand .name { font-weight: 700; font-size: 16px; letter-spacing: .08em; }
-  nav { display: flex; flex-wrap: wrap; gap: 4px; }
-  nav a, nav span { text-decoration: none; padding: 10px 16px; border-radius: 8px; font-weight: 500; font-size: 14px; }
-  nav .on { background: #1A212C; color: #E6EAF0; font-weight: 600; }
-  nav .home { border: 1px solid #2A3342; }
-  main { max-width: 1240px; margin: 0 auto; padding: 28px; display: flex; flex-direction: column; gap: 20px; }
-  .kicker { font-size: 12px; font-weight: 600; letter-spacing: .1em; color: #8C97A8; }
-  h1 { margin: 6px 0 8px; font-size: 32px; letter-spacing: -.01em; overflow-wrap: anywhere; }
-  .verdict { font-size: 18px; color: #C9D1DC; line-height: 1.5; max-width: 880px; margin: 0; }
-  .card { background: #131821; border: 1px solid #1E2531; border-radius: 12px; padding: 18px; }
-  .label { font-size: 12px; font-weight: 600; letter-spacing: .1em; color: #8C97A8; margin-bottom: 12px; }
-  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
-  .tile { background: #131821; border: 1px solid #1E2531; border-radius: 12px; padding: 14px 16px; }
-  .tile .k { font-size: 12px; color: #8C97A8; }
-  .tile .v { font-size: 24px; font-weight: 700; margin-top: 4px; }
-  .tile .s { font-size: 12px; color: #8C97A8; margin-top: 2px; }
+  main { max-width: 1240px; margin: 0 auto; padding: 32px 28px 64px; display: flex; flex-direction: column; gap: 20px; }
+  h1 { margin: 10px 0 10px; font-size: clamp(28px, 3.4vw, 40px); line-height: 1.1; letter-spacing: -.02em; overflow-wrap: anywhere; }
+  .verdict { font-size: 17px; color: var(--text); opacity: .85; line-height: 1.6; max-width: 900px; margin: 0; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+  .tile { background: var(--bg-2); border: 1px solid var(--line); border-top-color: var(--line-hi); padding: 14px 16px; }
+  .tile .k { font: 500 10px var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+  .tile .v { font: 700 24px var(--mono); margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .tile .s { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .empty { color: var(--muted); font-size: 15px; }
+  video { width: 100%; background: #000; display: block; border: 1px solid var(--line); }
   .section { display: flex; flex-direction: column; gap: 12px; }
-  h2 { margin: 8px 0 0; font-size: 22px; }
-  .note { font-size: 14px; color: #8C97A8; margin: 0; }
-  .tile .ba { font-size: 13px; color: #8C97A8; margin-top: 4px; }
-  .rows { display: grid; grid-template-columns: 90px 1fr 64px 80px 90px; gap: 8px 12px; align-items: center; font-size: 14px; }
-  .rows .h { font-size: 12px; color: #8C97A8; font-weight: 600; letter-spacing: .06em; }
-  .track { height: 14px; background: #0E1218; border-radius: 4px; }
-  .fill { height: 100%; background: #FF453A; border-radius: 0 4px 4px 0; }
+  h2 { margin: 18px 0 0; font: 600 13px var(--mono); letter-spacing: .2em; text-transform: uppercase; color: var(--hud); }
+  h2 .n { color: var(--faint); margin-right: 10px; }
+  .note { font-size: 13px; color: var(--muted); margin: 0; line-height: 1.55; }
+  .tile .ba { font: 500 11px var(--mono); color: var(--faint); margin-top: 4px; }
+  .rows { display: grid; grid-template-columns: 90px 1fr 64px 80px 100px; gap: 8px 12px; align-items: center; font-size: 13px; }
+  .rows .h { font: 600 10px var(--mono); color: var(--muted); letter-spacing: .16em; text-transform: uppercase; }
+  .track { height: 12px; background: #030709; border: 1px solid var(--line); }
+  .fill { height: 100%; background: var(--target); border-radius: 0 3px 3px 0; }
   .rows .r { text-align: right; }
-  .vids { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 20px; }
-  .vid h3 { margin: 0 0 6px; font-size: 17px; }
-  .vid p { margin: 6px 0 0; font-size: 14px; color: #C9D1DC; line-height: 1.45; }
-  .vid .res { color: #E6EAF0; font-weight: 600; }
-  video { width: 100%; max-height: 340px; object-fit: contain; border-radius: 8px; background: #000; display: block; margin-top: 10px; }
-  .missing { margin-top: 10px; padding: 24px; border: 1px dashed #2A3342; border-radius: 8px; color: #8C97A8; font-size: 14px; }
+  .rows .mono { font-size: 12px; }
+  .vids { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 16px; }
+  .vid h3 { margin: 0 0 6px; font-size: 16px; }
+  .vid p { margin: 6px 0 0; font-size: 14px; color: var(--muted); line-height: 1.5; }
+  .vid .res { color: var(--hud); font: 600 13px var(--mono); }
+  video { max-height: 340px; object-fit: contain; margin-top: 12px; }
+  .missing { margin-top: 12px; padding: 24px; border: 1px dashed var(--line-hi); color: var(--muted); font-size: 13px; }
   .lims { display: flex; flex-direction: column; gap: 10px; }
-  .lim { display: grid; grid-template-columns: 220px 1fr; gap: 14px; font-size: 14px; border-bottom: 1px solid #1E2531; padding-bottom: 10px; }
-  .lim b { font-weight: 600; }
-  .lim span { color: #C9D1DC; line-height: 1.45; }
-  .empty { color: #8C97A8; font-size: 15px; }
+  .lim { display: grid; grid-template-columns: 220px 1fr; gap: 14px; font-size: 14px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+  .lim:last-child { border-bottom: 0; padding-bottom: 0; }
+  .lim b { font: 600 12px var(--mono); letter-spacing: .08em; color: var(--warn); text-transform: uppercase; }
+  .lim span { color: var(--text); opacity: .85; line-height: 1.5; }
 </style>
 </head>
 <body>
-<header>
+<header class="hud-header">
   <a class="brand" href="/">
-    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#FF453A" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="3"></circle><path d="M12 1v4M12 19v4M1 12h4M19 12h4"></path></svg>
-    <span class="name">DRONE TRACKER</span>
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#FF453A" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="3"></circle><path d="M12 1v4M12 19v4M1 12h4M19 12h4"></path></svg>
+    <span><span class="name">DRONE TRACKER</span><br><span class="sub">YOLO26-S · 1280 · BYTETRACK</span></span>
   </a>
-  <nav aria-label="Pages">
+  <nav class="pages" aria-label="Pages">
     <a href="/drone">Live</a>
+    <a href="/drone/report">Run report</a>
     <span class="on">Results</span>
-    <a class="home" href="/">← Home</a>
+    <a href="/">← Home</a>
   </nav>
 </header>
 
 <main>
-  <div id="nothing" class="card empty" style="display:none"></div>
+  <div id="nothing" class="panel empty" style="display:none"></div>
 
   <div id="page" style="display:none; flex-direction:column; gap:28px">
     <div>
-      <div class="kicker">RESULTS · MEASURED, NOT HAND-PICKED</div>
+      <div class="kicker">// Results · measured, not hand-picked</div>
       <h1>What the drone system achieved</h1>
       <p class="verdict" id="verdict"></p>
     </div>
 
     <div class="section">
-      <h2>1 · Detector: finds drones in a picture</h2>
+      <h2><span class="n">01</span>Detector · finds drones in a picture</h2>
       <p class="note" id="detNote"></p>
       <div class="tiles" id="detTiles"></div>
     </div>
 
     <div class="section">
-      <h2>2 · Tracking: keeps the red box on the right drone</h2>
+      <h2><span class="n">02</span>Tracking · keeps the red box on the right drone</h2>
       <div class="tiles" id="trackTiles"></div>
-      <div class="card">
-        <div class="label">PER VIDEO · share of drone pages with the red box on the drone</div>
+      <div class="panel">
+        <div class="panel-title"><span>Per video</span><span class="aside">share of drone pages with the red box on the drone</span></div>
         <div class="rows" id="clips"></div>
       </div>
     </div>
 
     <div class="section">
-      <h2>3 · Before / after videos</h2>
+      <h2><span class="n">03</span>Before / after videos</h2>
       <p class="note">Left = before (the original error), right = the final system.</p>
       <div class="vids" id="videos"></div>
     </div>
 
     <div class="section">
-      <h2>4 · What it still gets wrong</h2>
-      <div class="card lims" id="limits"></div>
+      <h2><span class="n">04</span>What it still gets wrong</h2>
+      <div class="panel lims" id="limits"></div>
     </div>
   </div>
 </main>
@@ -144,7 +136,7 @@ function clips(list) {
 
 function videos(list) {
   $("videos").replaceChildren(...list.map((v) => {
-    const card = el("div", "card vid");
+    const card = el("div", "panel vid");
     card.append(el("h3", "", v.title), el("p", "", v.problem), el("p", "res", v.result));
     if (v.available) {
       const video = el("video");
