@@ -6,6 +6,7 @@ import pipeline
 import render
 import state
 import tracker
+from state import Mode
 
 PHONE_FRAME = np.zeros((1920, 1080, 3), dtype=np.uint8)
 SMALL_FRAME = np.zeros((480, 640, 3), dtype=np.uint8)
@@ -41,3 +42,37 @@ def test_clicking_another_face_starts_an_empty_gallery() -> None:
     fresh = pipeline.new_target(world, 20)
     assert fresh.target.target_id == 20
     assert fresh.store.positives == ()
+
+
+# ---- web page (face preview) ------------------------------------------------------------
+
+def test_web_status_has_what_the_face_page_shows() -> None:
+    rec = render.FrameRecord(frame_idx=45, seconds=1.5, mode=Mode.TRACKING, target_id=3,
+                             verdict="OK", target_score=0.8412, best_other_id=5,
+                             best_other_score=0.21, gallery=7, negatives=2, event="RE-LOCKED")
+    status = pipeline.web_status(rec, face_count=2, fps=30.0)
+    assert status == {"page": 45, "seconds": 1.5, "state": "TRACKING", "target_id": 3,
+                      "verdict": "OK", "score": 0.84, "other_id": 5, "other_score": 0.21,
+                      "faces": 2, "gallery": 7, "negatives": 2, "event": "RE-LOCKED",
+                      "video_fps": 30.0}
+
+
+def test_web_status_without_scores_sends_none() -> None:
+    rec = render.FrameRecord(frame_idx=0, seconds=0.0, mode=Mode.IDLE, target_id=None,
+                             verdict="-", target_score=None, best_other_id=None,
+                             best_other_score=None, gallery=0, negatives=0, event="")
+    status = pipeline.web_status(rec, face_count=0, fps=25.0)
+    assert status["score"] is None and status["other_score"] is None
+    assert status["state"] == "IDLE"
+
+
+def test_web_click_is_judged_on_the_picture_that_was_clicked() -> None:
+    world = pipeline.World()
+    clicked = ([tracker.Track(100, 100, 200, 200, track_id=7, conf=0.9)], 0.5)  # tracks + scale of the clicked picture
+    picked = pipeline.web_click(world, (75.0, 75.0), clicked)  # screen point = 150,150 in frame
+    assert picked.target.target_id == 7
+
+
+def test_web_click_without_a_picture_changes_nothing() -> None:
+    world = pipeline.World()
+    assert pipeline.web_click(world, (10.0, 10.0), None) is world

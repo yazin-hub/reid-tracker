@@ -120,3 +120,60 @@ def test_crowd_target_is_held_without_switching() -> None:
     assert report.world.target.target_id == 0
     assert report.world.target.mode is Mode.TRACKING
     assert len(report.world.store.positives) == 30
+
+
+class RecordingLink:
+    """Stands in for the browser: records what the loop publishes, stops after `limit`."""
+
+    def __init__(self, limit: int) -> None:
+        import drone_window
+        self.link = drone_window.LiveLink()
+        self.limit = limit
+        self.pictures: list = []
+        self.statuses: list[dict] = []
+        original = self.link.publish
+
+        def publish(picture: object, info: object | None = None,
+                    status: dict | None = None) -> None:
+            original(picture, info, status)
+            self.pictures.append(picture)
+            self.statuses.append(status or {})
+            if len(self.pictures) >= limit:
+                self.link.stop()
+
+        self.link.publish = publish  # type: ignore[method-assign]
+
+
+@needs(LEAVE_RETURN)
+def test_web_link_gets_every_picture_and_status_and_stop_ends_the_run() -> None:
+    rec = RecordingLink(limit=40)
+    report = pipeline.run(LEAVE_RETURN, proposer.load_config(), None, show=False,
+                          click=False, every=1, link=rec.link, realtime=False)
+    assert len(rec.pictures) == 40          # stopped by the link, not the end of the clip
+    assert report.frames < 60
+    assert rec.pictures[0].shape[0] <= proposer.load_config()["display_height"]
+    assert rec.statuses[-1]["state"] == "TRACKING"  # auto-picked the only person
+    assert rec.statuses[-1]["faces"] >= 1
+
+
+@needs(LEAVE_RETURN)
+def test_web_click_mode_runs_in_a_worker_thread_without_a_window() -> None:
+    """The web app runs the loop in a thread with click=True and no window. macOS OpenCV
+    cannot open a window off the main thread (it crashed: 'Unknown C++ exception')."""
+    import threading
+    rec = RecordingLink(limit=10)
+    errors: list[BaseException] = []
+
+    def work() -> None:
+        try:
+            pipeline.run(LEAVE_RETURN, proposer.load_config(), None, show=False,
+                         click=True, every=1, link=rec.link, realtime=False)
+        except BaseException as error:  # noqa: BLE001 - checked below
+            errors.append(error)
+
+    thread = threading.Thread(target=work)
+    thread.start()
+    thread.join(60)
+    assert errors == []
+    assert len(rec.pictures) == 10
+    assert rec.statuses[-1]["state"] == "IDLE"  # click mode: waits for the user's click
