@@ -64,6 +64,12 @@
               border: 1px solid var(--line-hi); padding: 1px 5px; }
   .src .tag.up { color: var(--hud-dim); }
   .src .tag.cam { color: var(--target); border-color: rgba(255, 69, 58, .4); }
+  /* while a video runs: Status + Map first, the clip list folds to one line */
+  #clips { max-height: 360px; overflow-y: auto; }
+  .when-running { display: none; line-height: 1.6; }
+  body.running .when-running { display: block; }
+  body.running .when-idle { display: none; }
+  body.running #sourcePanel { order: 9; }
   .drop { display: block; margin-top: 12px; border: 1px dashed var(--line-hi); padding: 14px; text-align: center;
           font-size: 12px; color: var(--muted); cursor: pointer; transition: border-color .15s, color .15s; }
   .drop:hover, .drop.over { border-color: var(--hud); color: var(--hud); background: var(--hud-faint); }
@@ -143,8 +149,11 @@
   </section>
 
   <aside aria-label="Controls">
-    <div class="panel">
+    <div class="panel" id="sourcePanel">
       <div class="panel-title"><span>Source</span></div>
+      <div class="when-running note">Running: <b id="runningName" class="mono"></b><br>
+        Press Stop to pick another video.</div>
+      <div class="when-idle">
       <button class="src" type="button" data-source="camera:0">
         <span class="thumb"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="6" width="14" height="12" rx="1"></rect><path d="M16 10l6-3v10l-6-3"></path></svg></span>
         <span><span class="nm">Camera 0</span><span class="meta" style="display:block">built-in webcam</span></span>
@@ -157,6 +166,7 @@
         <progress id="upProgress" max="100" value="0" hidden></progress>
       </label>
       <button class="btn primary" id="startBtn" type="button" disabled>Start</button>
+      </div>
       <div class="error" id="error" role="alert"></div>
     </div>
 
@@ -450,6 +460,8 @@ async function refresh() {
   let s;
   try { s = await (await fetch("/drone/state")).json(); } catch { return; }
   running = s.running;
+  document.body.classList.toggle("running", s.running);
+  $("runningName").textContent = s.source === "camera:0" ? "Camera 0" : (s.source || "");
   // page opened or reloaded during a run: connect to the video by itself
   if (s.running && $("stream").style.display !== "block") showStream();
   const word = s.error ? "ERROR" : !s.running ? "STOPPED" : s.stopping ? "STOPPING" : s.paused ? "PAUSED" : "RUNNING";
