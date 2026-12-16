@@ -329,8 +329,11 @@ def make_router(session: DroneSession, clips_dir: Path,
     @router.get("/report/data")
     def report_data() -> dict[str, Any]:
         last = session.last_run()
-        report = None if last is None or session.last_video is None else web_report.build(
-            Path(last["folder"]), session.last_video)
+        try:
+            report = None if last is None or session.last_video is None else web_report.build(
+                Path(last["folder"]), session.last_video)
+        except web_report.ReportError as error:
+            raise HTTPException(422, str(error)) from error
         if report is None:
             raise HTTPException(404, "no finished run with a frames.csv yet")
         return {**report, "source": session.source}

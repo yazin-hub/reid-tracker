@@ -408,3 +408,13 @@ def test_run_that_crashed_before_saving_offers_nothing(clips_dir):
     client.post("/drone/start", json={"source": "a.mp4"})
     session.stop()
     assert client.get("/drone/state").json()["last_run"] is None
+
+
+def test_report_of_a_broken_csv_is_422_with_a_reason(tmp_path, clips_dir):
+    client, session, run_dir = make_run_client(tmp_path, clips_dir, [])
+    client.post("/drone/start", json={"source": "a.mp4"})
+    assert wait_until(lambda: not session.is_running)
+    (run_dir / "frames.csv").write_text("frame,state,target_id\nzero,LOCKED,1\n")
+    r = client.get("/drone/report/data")
+    assert r.status_code == 422
+    assert "frames.csv" in r.json()["detail"]

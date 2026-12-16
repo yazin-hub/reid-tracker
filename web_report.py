@@ -186,6 +186,10 @@ def video_fps(path: Path) -> float:
     return fps if fps and fps > 0 else DEFAULT_FPS
 
 
+class ReportError(Exception):
+    """frames.csv or clicks.csv cannot be read (cut short, wrong columns, not numbers)."""
+
+
 def build(folder: Path, video_name: str) -> dict[str, Any] | None:
     """The whole report for one run folder, or None when there is no frames.csv."""
     frames = folder / "frames.csv"
@@ -194,9 +198,13 @@ def build(folder: Path, video_name: str) -> dict[str, Any] | None:
     rows = read_rows(frames)
     clicks = read_rows(folder / "clicks.csv") if (folder / "clicks.csv").is_file() else []
     fps = video_fps(folder / video_name)
-    s = summary(rows, fps, clicks)
-    return {"fps": fps, "video": video_name, "summary": s, "verdict": verdict(s),
-            "timeline": timeline(rows, s["pages"] - 1), "events": events(rows, fps, clicks)}
+    try:
+        s = summary(rows, fps, clicks)
+        return {"fps": fps, "video": video_name, "summary": s, "verdict": verdict(s),
+                "timeline": timeline(rows, s["pages"] - 1), "events": events(rows, fps, clicks)}
+    except (ValueError, KeyError, TypeError) as error:  # e.g. a run killed mid-write
+        raise ReportError(f"frames.csv or clicks.csv is damaged ({type(error).__name__}: "
+                          f"{error}) - open the raw file to check it") from error
 
 
 def read_rows(path: Path) -> list[Row]:
