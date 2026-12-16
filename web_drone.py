@@ -143,6 +143,12 @@ class DroneSession:
         return self._thread is not None and self._thread.is_alive()
 
     @property
+    def stopping(self) -> bool:
+        """Stop was pressed but the worker has not ended yet (e.g. still loading YOLO)."""
+        link = self.link
+        return self.is_running and link is not None and link.stopped
+
+    @property
     def frame_size(self) -> tuple[int, int] | None:
         """(width, height) of the newest picture, or None before the first one."""
         picture = None if self.link is None else self.link.picture
@@ -200,6 +206,7 @@ class DroneSession:
         link = self.link
         return {
             "running": self.is_running,
+            "stopping": self.stopping,
             "source": self.source,
             "paused": bool(link and link.paused),
             "error": self.error,
@@ -280,6 +287,8 @@ def make_router(session: DroneSession, clips_dir: Path,
         try:
             session.start(body.source, source, body.options)
         except RuntimeError as error:
+            if session.stopping:
+                raise HTTPException(409, "still stopping the last run - try again in a moment") from error
             raise HTTPException(409, "already running - press Stop first") from error
         return {"started": body.source}
 
@@ -302,7 +311,7 @@ def make_router(session: DroneSession, clips_dir: Path,
     @router.post("/stop")
     def stop() -> dict[str, bool]:
         session.stop()
-        return {"stopped": True}
+        return {"stopped": not session.is_running}  # False = still saving or loading
 
     @router.get("/state")
     def state() -> dict[str, Any]:

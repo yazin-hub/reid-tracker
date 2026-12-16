@@ -348,3 +348,34 @@ def test_a_new_start_clears_the_old_live_panels(clips_dir):
 def test_loop_fps_is_pictures_per_second_over_the_last_ones():
     assert web_drone.loop_fps([0.0, 0.1, 0.2, 0.3]) == pytest.approx(10.0)
     assert web_drone.loop_fps([5.0]) == 0.0
+
+
+# --- review finding 2: Stop while the model is still loading -----------------------
+
+def test_stop_tells_the_truth_when_the_worker_is_still_busy(clips_dir, monkeypatch):
+    import threading
+
+    loading = threading.Event()
+
+    def deaf_worker(video, link, options):  # like YOLO loading: does not look at Stop
+        loading.wait(5)
+
+    monkeypatch.setattr(web_drone, "STOP_WAIT_S", 0.05)
+    client, session = make_client(deaf_worker, clips_dir)
+    try:
+        client.post("/drone/start", json={"source": "a.mp4"})
+        assert client.post("/drone/stop").json() == {"stopped": False}
+        assert client.get("/drone/state").json()["stopping"] is True
+        r = client.post("/drone/start", json={"source": "a.mp4"})
+        assert r.status_code == 409
+        assert "still stopping" in r.json()["detail"]
+    finally:
+        loading.set()
+        session.stop()
+    assert client.get("/drone/state").json()["stopping"] is False
+
+
+def test_stop_says_stopped_when_it_really_stopped(idle):
+    client, _ = idle
+    client.post("/drone/start", json={"source": "a.mp4"})
+    assert client.post("/drone/stop").json() == {"stopped": True}
