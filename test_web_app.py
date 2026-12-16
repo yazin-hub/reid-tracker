@@ -130,3 +130,14 @@ def test_drone_page_has_the_live_panels():
     for part in ('id="trackState"', 'id="speed"', 'id="dronesSeen"', 'id="lostPages"',
                  'id="map"', 'id="events"'):
         assert part in html, part
+
+
+def test_results_page_loads_and_links_back():
+    html = client.get("/drone/results").text
+    assert "Results" in html
+    assert 'href="/drone"' in html and 'href="/"' in html
+
+
+def test_live_and_report_pages_link_to_results():
+    assert 'href="/drone/results"' in client.get("/drone").text
+    assert 'href="/drone/results"' in client.get("/drone/report").text

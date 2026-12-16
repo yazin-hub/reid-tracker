@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Drone tracker · Results</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  body { margin: 0; background: #0B0E13; color: #E6EAF0; font-family: Inter, system-ui, sans-serif; min-height: 100vh; }
+  a { color: #9FB3C8; } a:hover { color: #E6EAF0; }
+  .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px;
+           padding: 14px 28px; border-bottom: 1px solid #1E2531; background: #0E1218; }
+  .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: #E6EAF0; }
+  .brand .name { font-weight: 700; font-size: 16px; letter-spacing: .08em; }
+  nav { display: flex; flex-wrap: wrap; gap: 4px; }
+  nav a, nav span { text-decoration: none; padding: 10px 16px; border-radius: 8px; font-weight: 500; font-size: 14px; }
+  nav .on { background: #1A212C; color: #E6EAF0; font-weight: 600; }
+  nav .home { border: 1px solid #2A3342; }
+  main { max-width: 1240px; margin: 0 auto; padding: 28px; display: flex; flex-direction: column; gap: 20px; }
+  .kicker { font-size: 12px; font-weight: 600; letter-spacing: .1em; color: #8C97A8; }
+  h1 { margin: 6px 0 8px; font-size: 32px; letter-spacing: -.01em; overflow-wrap: anywhere; }
+  .verdict { font-size: 18px; color: #C9D1DC; line-height: 1.5; max-width: 880px; margin: 0; }
+  .card { background: #131821; border: 1px solid #1E2531; border-radius: 12px; padding: 18px; }
+  .label { font-size: 12px; font-weight: 600; letter-spacing: .1em; color: #8C97A8; margin-bottom: 12px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .tile { background: #131821; border: 1px solid #1E2531; border-radius: 12px; padding: 14px 16px; }
+  .tile .k { font-size: 12px; color: #8C97A8; }
+  .tile .v { font-size: 24px; font-weight: 700; margin-top: 4px; }
+  .tile .s { font-size: 12px; color: #8C97A8; margin-top: 2px; }
+  .section { display: flex; flex-direction: column; gap: 12px; }
+  h2 { margin: 8px 0 0; font-size: 22px; }
+  .note { font-size: 14px; color: #8C97A8; margin: 0; }
+  .tile .ba { font-size: 13px; color: #8C97A8; margin-top: 4px; }
+  .rows { display: grid; grid-template-columns: 90px 1fr 64px 80px 90px; gap: 8px 12px; align-items: center; font-size: 14px; }
+  .rows .h { font-size: 12px; color: #8C97A8; font-weight: 600; letter-spacing: .06em; }
+  .track { height: 14px; background: #0E1218; border-radius: 4px; }
+  .fill { height: 100%; background: #FF453A; border-radius: 0 4px 4px 0; }
+  .rows .r { text-align: right; }
+  .vids { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 20px; }
+  .vid h3 { margin: 0 0 6px; font-size: 17px; }
+  .vid p { margin: 6px 0 0; font-size: 14px; color: #C9D1DC; line-height: 1.45; }
+  .vid .res { color: #E6EAF0; font-weight: 600; }
+  video { width: 100%; max-height: 340px; object-fit: contain; border-radius: 8px; background: #000; display: block; margin-top: 10px; }
+  .missing { margin-top: 10px; padding: 24px; border: 1px dashed #2A3342; border-radius: 8px; color: #8C97A8; font-size: 14px; }
+  .lims { display: flex; flex-direction: column; gap: 10px; }
+  .lim { display: grid; grid-template-columns: 220px 1fr; gap: 14px; font-size: 14px; border-bottom: 1px solid #1E2531; padding-bottom: 10px; }
+  .lim b { font-weight: 600; }
+  .lim span { color: #C9D1DC; line-height: 1.45; }
+  .empty { color: #8C97A8; font-size: 15px; }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="/">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#FF453A" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="3"></circle><path d="M12 1v4M12 19v4M1 12h4M19 12h4"></path></svg>
+    <span class="name">DRONE TRACKER</span>
+  </a>
+  <nav aria-label="Pages">
+    <a href="/drone">Live</a>
+    <span class="on">Results</span>
+    <a class="home" href="/">← Home</a>
+  </nav>
+</header>
+
+<main>
+  <div id="nothing" class="card empty" style="display:none"></div>
+
+  <div id="page" style="display:none; flex-direction:column; gap:28px">
+    <div>
+      <div class="kicker">RESULTS · MEASURED, NOT HAND-PICKED</div>
+      <h1>What the drone system achieved</h1>
+      <p class="verdict" id="verdict"></p>
+    </div>
+
+    <div class="section">
+      <h2>1 · Detector: finds drones in a picture</h2>
+      <p class="note" id="detNote"></p>
+      <div class="tiles" id="detTiles"></div>
+    </div>
+
+    <div class="section">
+      <h2>2 · Tracking: keeps the red box on the right drone</h2>
+      <div class="tiles" id="trackTiles"></div>
+      <div class="card">
+        <div class="label">PER VIDEO · share of drone pages with the red box on the drone</div>
+        <div class="rows" id="clips"></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2>3 · Before / after videos</h2>
+      <p class="note">Left = before (the original error), right = the final system.</p>
+      <div class="vids" id="videos"></div>
+    </div>
+
+    <div class="section">
+      <h2>4 · What it still gets wrong</h2>
+      <div class="card lims" id="limits"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+const pct = (share) => (100 * share).toFixed(1) + "%";
+
+function tiles(target, list) {
+  $(target).replaceChildren(...list.map((t) => {
+    const box = el("div", "tile");
+    box.append(el("div", "k", t.label), el("div", "v mono", t.after));
+    if (t.before) box.append(el("div", "ba mono", "before: " + t.before));
+    if (t.note) box.append(el("div", "s", t.note));
+    return box;
+  }));
+}
+
+function clips(list) {
+  const head = ["video", "", "right", "missed", "drone pages"].map((h, i) =>
+    el("div", "h" + (i > 1 ? " r" : ""), h));
+  const rows = list.flatMap((c) => {
+    const tip = c.name + ": right " + pct(c.right) + ", missed " + pct(c.missed) +
+                " of " + c.drone_frames + " drone pages";
+    const track = el("div", "track");
+    const fill = el("div", "fill");
+    fill.style.width = (100 * c.right) + "%";
+    track.append(fill);
+    const cells = [el("div", "mono", c.name), track, el("div", "mono r", pct(c.right)),
+                   el("div", "mono r", pct(c.missed)), el("div", "mono r", String(c.drone_frames))];
+    cells.forEach((cell) => { cell.title = tip; });
+    return cells;
+  });
+  $("clips").replaceChildren(...head, ...rows);
+}
+
+function videos(list) {
+  $("videos").replaceChildren(...list.map((v) => {
+    const card = el("div", "card vid");
+    card.append(el("h3", "", v.title), el("p", "", v.problem), el("p", "res", v.result));
+    if (v.available) {
+      const video = el("video");
+      video.controls = true; video.muted = true; video.playsInline = true; video.preload = "metadata";
+      video.src = "/drone/results/video/" + encodeURIComponent(v.file);
+      card.append(video);
+    } else {
+      card.append(el("div", "missing mono", v.file + " is not on this computer"));
+    }
+    return card;
+  }));
+}
+
+function limits(list) {
+  if (!list.length) { $("limits").replaceChildren(el("div", "empty", "None listed.")); return; }
+  $("limits").replaceChildren(...list.map((l) => {
+    const row = el("div", "lim");
+    row.append(el("b", "", l.title), el("span", "", l.detail));
+    return row;
+  }));
+}
+
+async function load() {
+  const r = await fetch("/drone/results/data");
+  if (!r.ok) {
+    const why = (await r.json().catch(() => ({}))).detail || "unknown reason";
+    $("nothing").textContent = "No results to show: " + why;
+    $("nothing").style.display = "block";
+    return;
+  }
+  const d = await r.json();
+  $("page").style.display = "flex";
+  $("verdict").textContent = d.tracking.verdict;
+  $("detNote").textContent = d.detector.note;
+  tiles("detTiles", d.detector.tiles);
+  tiles("trackTiles", d.tracking.tiles);
+  clips(d.tracking.clips);
+  videos(d.videos);
+  limits(d.limitations);
+}
+load();
+</script>
+</body>
+</html>
