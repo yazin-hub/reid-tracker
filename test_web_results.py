@@ -140,3 +140,12 @@ def test_video_route_supports_seeking(tmp_path, videos):
 def test_video_route_refuses_anything_else(tmp_path, videos, name):
     client = make_client(write(tmp_path, GOOD), videos)
     assert client.get(f"/drone/results/video/{name}").status_code == 404
+
+
+def test_tiles_can_be_marked_for_the_home_page(tmp_path, videos):
+    tile = {"label": "Right drone", "after": "96.4%", "home": True}
+    data = {**GOOD, "tracking": {**GOOD["tracking"], "tiles": [tile]}}
+    client = make_client(write(tmp_path, data), videos)
+    out = client.get("/drone/results/data").json()
+    assert out["tracking"]["tiles"][0]["home"] is True
+    assert out["detector"]["tiles"][0]["home"] is False  # default: not on Home
