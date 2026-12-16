@@ -1,4 +1,6 @@
 """W1: the web app skeleton + Home page."""
+from pathlib import Path
+
 from fastapi.testclient import TestClient
 
 from web_app import app
@@ -141,3 +143,16 @@ def test_results_page_loads_and_links_back():
 def test_live_and_report_pages_link_to_results():
     assert 'href="/drone/results"' in client.get("/drone").text
     assert 'href="/drone/results"' in client.get("/drone/report").text
+
+
+def test_upload_route_is_part_of_the_app_and_uploads_live_outside_git():
+    import web_app as wa
+
+    repo = Path(wa.__file__).resolve().parent
+    assert repo not in wa.UPLOADS_DIR.resolve().parents
+    assert client.post("/drone/upload", files={"file": ("x.txt", b"x")}).status_code == 415
+
+
+def test_live_page_has_the_upload_drop_zone():
+    html = client.get("/drone").text
+    assert 'id="drop"' in html and "/drone/upload" in html

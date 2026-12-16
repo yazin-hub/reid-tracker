@@ -47,6 +47,10 @@
          text-align: left; padding: 0 8px; cursor: pointer; }
   .src.picked { background: #1A212C; outline: 1px solid #3A4454; }
   .src .tag { color: #8C97A8; }
+  .drop { display: block; margin-top: 12px; border: 1px dashed #3A4454; border-radius: 10px; padding: 14px; text-align: center;
+          font-size: 13px; color: #8C97A8; cursor: pointer; }
+  .drop:hover, .drop.over { border-color: #FF453A; color: #E6EAF0; background: #1A212C; }
+  .drop progress { width: 100%; margin-top: 8px; accent-color: #FF453A; }
   .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
   .k { font-size: 12px; color: #8C97A8; } .v { font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
   .sw { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px;
@@ -108,6 +112,11 @@
       <div class="label">SOURCE</div>
       <button class="src mono" type="button" data-source="camera:0"><span>Camera 0</span><span class="tag">live</span></button>
       <div id="clips"></div>
+      <label class="drop" id="drop">
+        <input type="file" id="fileInput" accept="video/*,.mp4,.mov,.avi,.mkv,.m4v" hidden>
+        <span id="dropText">Drop your own video here, or click to choose (max 500 MB)</span>
+        <progress id="upProgress" max="100" value="0" hidden></progress>
+      </label>
       <button class="btn go" id="startBtn" type="button" disabled>Start</button>
       <div class="error" id="error" role="alert"></div>
     </div>
@@ -226,21 +235,61 @@ function pick(button) {
   $("startBtn").disabled = false;
 }
 
-function addClip(name) {
+function addClip(name, source, tag) {
   const b = document.createElement("button");
   b.type = "button";
   b.className = "src mono";
-  b.dataset.source = name;
+  b.dataset.source = source;
   const n = document.createElement("span"); n.textContent = name;
-  const t = document.createElement("span"); t.className = "tag"; t.textContent = "test clip";
+  const t = document.createElement("span"); t.className = "tag"; t.textContent = tag;
   b.append(n, t);
+  b.addEventListener("click", () => pick(b));
   $("clips").append(b);
+  return b;
 }
 
 async function loadClips() {
   const data = await (await fetch("/drone/clips")).json();
-  data.clips.forEach(addClip);
-  document.querySelectorAll(".src").forEach((b) => b.addEventListener("click", () => pick(b)));
+  data.clips.forEach((name) => addClip(name, name, "test clip"));
+  data.uploads.forEach((name) => addClip(name, "upload:" + name, "uploaded"));
+  document.querySelector('.src[data-source="camera:0"]').addEventListener("click", (e) => pick(e.currentTarget));
+}
+
+const DROP_TEXT = "Drop your own video here, or click to choose (max 500 MB)";
+const MAX_UPLOAD = 500 * 1024 * 1024;
+
+function upload(file) {
+  if (!file || running) return;
+  showError("");
+  if (file.size > MAX_UPLOAD) { showError(file.name + " is bigger than 500 MB."); return; }
+  const form = new FormData();
+  form.append("file", file);
+  const xhr = new XMLHttpRequest();  // fetch() cannot report upload progress
+  xhr.open("POST", "/drone/upload");
+  $("upProgress").hidden = false;
+  $("dropText").textContent = "Uploading " + file.name + " …";
+  xhr.upload.onprogress = (e) => { if (e.lengthComputable) $("upProgress").value = 100 * e.loaded / e.total; };
+  xhr.onloadend = () => {
+    $("upProgress").hidden = true; $("upProgress").value = 0;
+    $("dropText").textContent = DROP_TEXT;
+    let data = {};
+    try { data = JSON.parse(xhr.responseText); } catch (_) { /* not JSON: use the status text */ }
+    if (xhr.status !== 200) {
+      const why = typeof data.detail === "string" ? data.detail : (xhr.status === 413 ? "file too big" : "upload failed");
+      showError("Upload refused: " + why);
+      return;
+    }
+    pick(addClip(data.name, data.source, "uploaded"));
+  };
+  xhr.send(form);
+}
+
+function setupDrop() {
+  const drop = $("drop");
+  $("fileInput").addEventListener("change", (e) => { upload(e.target.files[0]); e.target.value = ""; });
+  ["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach((t) => drop.addEventListener(t, () => drop.classList.remove("over")));
+  drop.addEventListener("drop", (e) => { e.preventDefault(); upload(e.dataTransfer.files[0]); });
 }
 
 async function start() {
@@ -371,6 +420,9 @@ document.querySelectorAll("button").forEach((b) => b.addEventListener("mouseup",
 document.addEventListener("keydown", (e) => {
   if (e.code === "Space" && e.target.tagName !== "INPUT") { e.preventDefault(); togglePause(); }
 });
+// a video dropped beside the zone must not make the browser leave the page to play it
+["dragover", "drop"].forEach((t) => window.addEventListener(t, (e) => e.preventDefault()));
+setupDrop();
 loadClips().then(refresh);
 setInterval(refresh, 250);
 </script>
