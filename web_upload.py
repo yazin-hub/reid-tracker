@@ -3,9 +3,11 @@
 WHAT IT DOES
     POST /drone/upload  (multipart form, field "file")
       1. tidy the name: a plain file name, letters/digits/._- only, video types only
-      2. save it into a hidden ".incoming" folder (FastAPI stops anything over MAX_BYTES: 413)
+      2. save it into its own temp file in a hidden ".incoming" folder (FastAPI stops
+         anything over MAX_BYTES: 413)
       3. check OpenCV can really read a picture from it (a renamed .txt is refused: 415)
-      4. move it into the uploads folder, never over an existing file (a.mp4 -> a-2.mp4)
+      4. move it into the uploads folder, never over an existing file (a.mp4 -> a-2.mp4),
+         even if another upload takes the name at the same moment (os.link refuses)
     The answer {"name", "source": "upload:<name>"} is what /drone/start accepts.
 
 WHERE THE FILES GO
@@ -17,8 +19,10 @@ WHAT TO CHECK IF IT BREAKS
     - 415 "could not read": OpenCV cannot open the video (codec); convert it to H.264 mp4.
 """
 
+import os
 import re
 import shutil
+import tempfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import BinaryIO
@@ -32,6 +36,7 @@ MAX_BYTES = 500 * 1024 * 1024  # 500 MB: a few minutes of 1080p
 MAX_NAME = 80                  # characters before the extension
 INCOMING = ".incoming"         # half-finished uploads, never listed as clips
 CHUNK = 1024 * 1024
+MAX_TRIES = 1000               # free names tried before giving up
 
 
 def safe_name(original: str | None) -> str | None:
@@ -64,6 +69,18 @@ def readable_video(path: Path) -> bool:
         capture.release()
 
 
+def place(part: Path, folder: Path, name: str) -> str:
+    """Move part into folder under a free name; never replaces a file (os.link refuses)."""
+    for _ in range(MAX_TRIES):
+        final = free_name(folder, name)
+        try:
+            os.link(part, folder / final)  # atomic: fails if the name appeared meanwhile
+        except FileExistsError:
+            continue
+        return final
+    raise HTTPException(409, "could not find a free file name - try another name")
+
+
 def save_upload(data: BinaryIO, original: str | None, folder: Path,
                 can_read: Callable[[Path], bool] = readable_video) -> str:
     """Save one uploaded video into folder; returns its final name. HTTPException if refused."""
@@ -72,17 +89,17 @@ def save_upload(data: BinaryIO, original: str | None, folder: Path,
         raise HTTPException(415, f"only video files ({', '.join(sorted(VIDEO_TYPES))})")
     incoming = folder / INCOMING
     incoming.mkdir(parents=True, exist_ok=True)
-    part = incoming / name
+    # its own temp file per upload: two uploads of a.mp4 at once never share one
+    handle, temp = tempfile.mkstemp(dir=incoming, suffix=Path(name).suffix)
+    part = Path(temp)
     try:
-        with open(part, "wb") as out:
+        with os.fdopen(handle, "wb") as out:
             shutil.copyfileobj(data, out, CHUNK)
         if not can_read(part):
             raise HTTPException(415, "could not read a picture from this file - is it a video?")
-        final = free_name(folder, name)
-        part.rename(folder / final)
-        return final
+        return place(part, folder, name)
     finally:
-        part.unlink(missing_ok=True)  # refused or crashed: no half file left behind
+        part.unlink(missing_ok=True)  # moved (linked), refused or crashed: no temp file left
 
 
 def make_router(uploads_dir: Path, max_bytes: int = MAX_BYTES) -> APIRouter:
