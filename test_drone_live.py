@@ -307,3 +307,77 @@ def test_results_name_cannot_leave_the_results_folder(bad):
 
 def test_results_name_accepts_a_plain_name():
     assert drone_live.check_name("clip7-zoom") == "clip7-zoom"
+
+
+# --- real-time switch: skip pages when behind, real page numbers everywhere -----
+
+
+@pytest.mark.parametrize(
+    ("next_pos", "elapsed", "skip", "wait"),
+    [
+        (11, 1 / 30, 0, 0.0),     # exactly on time: nothing to do
+        (11, 0.2, 5, 0.0),        # 0.2 s at 30 fps = page 16 is due -> skip 11..15
+        (11, 0.0, 0, 1 / 30),     # computer is early: wait one page
+    ],
+)
+def test_realtime_plan_skips_when_behind_and_waits_when_early(next_pos, elapsed, skip, wait):
+    got_skip, got_wait = drone_live.realtime_plan(next_pos, anchor_pos=10, elapsed=elapsed,
+                                                  fps=30.0)
+    assert got_skip == skip
+    assert got_wait == pytest.approx(wait)
+
+
+def test_tracked_time_counts_skipped_pages_too():
+    assert drone_live.next_tracked_frames(10, has_target=True, new_lock=False, step=3) == 13
+    assert drone_live.next_tracked_frames(10, has_target=True, new_lock=True, step=3) == 1
+
+
+def make_clip(path: Path, frames: int) -> Path:
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 30, (64, 48))
+    for _ in range(frames):
+        writer.write(np.zeros((48, 64, 3), dtype=np.uint8))
+    writer.release()
+    return path
+
+
+def run_with_slow_detector(monkeypatch, tmp_path, realtime: bool) -> tuple[list[str], int]:
+    """Fake detector that takes 2 pages' time (1/15 s) on a 30 fps clip of 20 pages."""
+    video = make_clip(tmp_path / "clip.mp4", 20)
+    fake_now = [0.0]
+
+    def slow_detector(*args):
+        fake_now[0] += 1 / 15
+        return []
+
+    monkeypatch.setitem(sys.modules, "ultralytics", SimpleNamespace(YOLO=lambda path: None))
+    monkeypatch.setattr(drone_live, "detect_with_zoom", slow_detector)
+    monkeypatch.setattr(drone_live, "clock", lambda: fake_now[0])
+    monkeypatch.setattr(drone_live, "sleep", lambda s: fake_now.__setitem__(0, fake_now[0] + s))
+    monkeypatch.setattr(drone_live, "RESULTS", tmp_path / "results")
+    cfg = yaml.safe_load(drone_live.CONFIG_PATH.read_text())["track"]
+    out = drone_live.run(video, {**cfg, "zoom": False}, {}, None, name="rt", realtime=realtime)
+    [frames_csv] = (tmp_path / "results").rglob("frames.csv")
+    pages = [row.split(",")[0] for row in frames_csv.read_text().splitlines()[1:]]
+    saved = int(cv2.VideoCapture(str(out)).get(cv2.CAP_PROP_FRAME_COUNT))
+    return pages, saved
+
+
+def test_realtime_off_keeps_every_page(monkeypatch, tmp_path):
+    pages, saved = run_with_slow_detector(monkeypatch, tmp_path, realtime=False)
+    assert pages == [str(i) for i in range(20)]
+    assert saved == 20
+
+
+def test_realtime_on_skips_pages_but_keeps_real_page_numbers_and_length(monkeypatch, tmp_path):
+    pages, saved = run_with_slow_detector(monkeypatch, tmp_path, realtime=True)
+    numbers = [int(p) for p in pages]
+    assert len(numbers) < 15                       # about every 2nd page was looked at
+    assert numbers == sorted(set(numbers))         # real page numbers, going up
+    assert max(numbers) >= 17                      # still reached the end of the clip
+    assert saved >= 18                             # saved video keeps the clip's length
+
+
+def test_realtime_is_ignored_for_a_camera():
+    assert drone_live.use_realtime(True, Path("0")) is False
+    assert drone_live.use_realtime(True, Path("clip.mp4")) is True
+    assert drone_live.use_realtime(False, Path("clip.mp4")) is False

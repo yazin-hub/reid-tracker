@@ -185,7 +185,7 @@ def test_start_without_options_uses_the_mockup_defaults(idle):
     client.post("/drone/start", json={"source": "a.mp4"})
     assert wait_until(lambda: hasattr(idle_worker, "options"))
     assert idle_worker.options == web_drone.Options(
-        trail=True, crosshair=False, magnifier=True, show_ids=False)
+        trail=True, crosshair=False, magnifier=True, show_ids=False, realtime=False)
 
 
 def test_start_passes_the_switches_to_the_worker(idle):
