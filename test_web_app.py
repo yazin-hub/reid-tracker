@@ -190,3 +190,24 @@ def test_report_and_results_use_the_shared_hud_style():
         assert "/static/hud.css" in html
         assert 'class="hud-header"' in html
 
+
+# --- review notes: clean Ctrl+C -----------------------------------------------------------
+
+def test_main_starts_uvicorn_locally_with_a_shutdown_time_limit(monkeypatch):
+    import web_app as wa
+
+    seen = {}
+    monkeypatch.setattr(wa.uvicorn, "run", lambda app, **kw: seen.update(kw, app=app))
+    wa.main([])
+    assert seen["app"] is wa.app
+    assert seen["host"] == "127.0.0.1" and seen["port"] == 8000
+    assert 0 < seen["timeout_graceful_shutdown"] <= 5  # open streams cannot block Ctrl+C
+
+
+def test_main_takes_another_port(monkeypatch):
+    import web_app as wa
+
+    seen = {}
+    monkeypatch.setattr(wa.uvicorn, "run", lambda app, **kw: seen.update(kw))
+    wa.main(["--port", "8011"])
+    assert seen["port"] == 8011
