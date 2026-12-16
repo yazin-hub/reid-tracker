@@ -128,8 +128,9 @@ def loop_fps(times: list[float]) -> float:
 class DroneSession:
     """One run at a time: start, click, pause, stop, and what the page shows as state."""
 
-    def __init__(self, worker: Worker) -> None:
+    def __init__(self, worker: Worker, link_type: type[WebLink] = WebLink) -> None:
         self._worker = worker
+        self._link_type = link_type  # the face page keeps its own events (web_face.FaceLink)
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
         self.link: WebLink | None = None
@@ -159,13 +160,13 @@ class DroneSession:
         with self._lock:
             if self.is_running:
                 raise RuntimeError("already running")
-            link = WebLink()
+            link = self._link_type()
             self.link, self.source, self.error = link, label, None
             self.options = options or Options()
             self.last_folder = None  # the new run will write (over) its own files
             self._thread = threading.Thread(target=self._run,
                                             args=(source, link, self.options),
-                                            name="web-drone-worker", daemon=True)
+                                            name="web-worker", daemon=True)
             self._thread.start()
 
     def _run(self, source: Source, link: WebLink, options: Options) -> None:
@@ -250,6 +251,13 @@ def resolve_source(name: str, clips_dir: Path, uploads_dir: Path | None = None) 
     return clips_dir / name if name in list_clips(clips_dir) else None
 
 
+def refuse_if_busy(busy: Callable[[], str | None] | None) -> None:
+    """409 while the other tracker runs: one camera, and both are heavy."""
+    reason = None if busy is None else busy()
+    if reason:
+        raise HTTPException(409, f"{reason} - press Stop there first")
+
+
 def mjpeg(link: WebLink, running: Callable[[], bool]) -> Iterator[bytes]:
     """Each new picture as one JPEG part; ends when the worker has ended."""
     seen = 0
@@ -265,11 +273,18 @@ def mjpeg(link: WebLink, running: Callable[[], bool]) -> Iterator[bytes]:
             return
 
 
+def stream_response(link: WebLink, running: Callable[[], bool]) -> StreamingResponse:
+    return StreamingResponse(mjpeg(link, running),
+                             media_type=f"multipart/x-mixed-replace; boundary={BOUNDARY}")
+
+
 def make_router(session: DroneSession, clips_dir: Path,
                 opener: Callable[[Path], Any] | None = None,
-                uploads_dir: Path | None = None) -> APIRouter:
+                uploads_dir: Path | None = None,
+                busy: Callable[[], str | None] | None = None) -> APIRouter:
     """opener: shows a folder to the user (Finder on a Mac); None = not available.
-    uploads_dir: videos dropped on the page (web_upload.py); None = no uploads."""
+    uploads_dir: videos dropped on the page (web_upload.py); None = no uploads.
+    busy: why Start must wait (e.g. the face tracker has the camera); None = free."""
     router = APIRouter(prefix="/drone")
 
     def running_link() -> WebLink:
@@ -287,6 +302,7 @@ def make_router(session: DroneSession, clips_dir: Path,
         source = resolve_source(body.source, clips_dir, uploads_dir)
         if source is None:
             raise HTTPException(404, f"unknown source {body.source!r}")
+        refuse_if_busy(busy)
         try:
             session.start(body.source, source, body.options)
         except RuntimeError as error:
@@ -357,7 +373,6 @@ def make_router(session: DroneSession, clips_dir: Path,
         link = session.link
         if link is None:
             raise HTTPException(409, "nothing has been started")
-        return StreamingResponse(mjpeg(link, lambda: session.is_running),
-                                 media_type=f"multipart/x-mixed-replace; boundary={BOUNDARY}")
+        return stream_response(link, lambda: session.is_running)
 
     return router
