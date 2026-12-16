@@ -37,6 +37,7 @@ class Tile(BaseModel):
     before: str = ""
     after: str
     note: str = ""
+    home: bool = False  # also shown as a proof number on the Home page
 
 
 class Detector(BaseModel):

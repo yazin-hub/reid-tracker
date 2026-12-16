@@ -156,3 +156,24 @@ def test_upload_route_is_part_of_the_app_and_uploads_live_outside_git():
 def test_live_page_has_the_upload_drop_zone():
     html = client.get("/drone").text
     assert 'id="drop"' in html and "/drone/upload" in html
+
+
+def test_shared_hud_style_is_served():
+    r = client.get("/static/hud.css")
+    assert r.status_code == 200
+    assert "text/css" in r.headers["content-type"]
+
+
+def test_home_and_live_use_the_shared_hud_style():
+    for url in ("/", "/drone"):
+        assert '/static/hud.css' in client.get(url).text
+
+
+def test_home_reads_its_proof_numbers_from_the_results_file():
+    html = client.get("/").text
+    assert "/drone/results/data" in html
+    assert "AP50 0.95" not in html  # no result typed into the page
+
+
+def test_live_page_shows_clip_previews():
+    assert "/drone/thumb" in client.get("/drone").text

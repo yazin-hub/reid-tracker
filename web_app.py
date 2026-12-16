@@ -11,9 +11,11 @@ from pathlib import Path
 import yaml
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
 
 import drone_live
 import drone_window
+import web_clips
 import web_drone
 import web_results
 import web_upload
@@ -56,6 +58,8 @@ app = FastAPI(title="Live Re-ID Tracker", lifespan=lifespan)
 app.include_router(web_drone.make_router(drone_session, CLIPS_DIR, opener=show_in_finder,
                                          uploads_dir=UPLOADS_DIR))
 app.include_router(web_upload.make_router(UPLOADS_DIR))
+app.include_router(web_clips.make_router(CLIPS_DIR, UPLOADS_DIR))
+app.mount("/static", StaticFiles(directory=WEB_DIR / "static"), name="static")  # hud.css
 app.include_router(web_results.make_router(RESULTS_FILE, DEMO_VIDEOS_DIR))
 
 

@@ -5,167 +5,203 @@
 <title>Drone tracker · Live</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/hud.css">
 <style>
-  body { margin: 0; background: #0B0E13; color: #E6EAF0; font-family: Inter, system-ui, sans-serif; min-height: 100vh; }
-  a { color: #9FB3C8; } a:hover { color: #E6EAF0; }
-  .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
-  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px;
-           padding: 14px 28px; border-bottom: 1px solid #1E2531; background: #0E1218; }
-  .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: #E6EAF0; }
-  .brand .name { font-weight: 700; font-size: 16px; letter-spacing: .08em; }
-  .chip { font-size: 12px; color: #8C97A8; border: 1px solid #2A3342; border-radius: 6px; padding: 3px 8px; }
-  nav { display: flex; flex-wrap: wrap; gap: 4px; }
-  nav a, nav span { text-decoration: none; padding: 10px 16px; border-radius: 8px; font-weight: 500; font-size: 14px; }
-  nav .on { background: #1A212C; color: #E6EAF0; font-weight: 600; }
-  nav .soon { color: #4F5968; cursor: default; }
-  nav .home { border: 1px solid #2A3342; }
-  main { display: flex; flex-wrap: wrap; gap: 20px; padding: 20px 28px; }
-  section.video { flex: 999 1 640px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
-  .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
-  .dot { width: 10px; height: 10px; border-radius: 50%; background: #4F5968; display: inline-block; }
-  .dot.live { background: #FF453A; } .dot.paused { background: #FFD60A; }
-  .hint { font-size: 13px; color: #8C97A8; }
-  .stage { position: relative; min-height: 380px; border-radius: 12px; border: 1px solid #232B38; background: #1B2533;
-           display: flex; align-items: center; justify-content: center; overflow: hidden; }
-  #stream { display: none; max-width: 100%; max-height: 72vh; cursor: crosshair; }
-  .empty { color: #8C97A8; font-size: 15px; text-align: center; padding: 24px; }
-  .ring { position: absolute; width: 28px; height: 28px; margin: -14px 0 0 -14px; border: 2px solid #FF453A;
-          border-radius: 50%; pointer-events: none; animation: ping .6s ease-out forwards; }
-  @keyframes ping { from { transform: scale(.4); opacity: 1; } to { transform: scale(1.6); opacity: 0; } }
-  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-  .btn { min-height: 44px; padding: 0 18px; border-radius: 8px; font: 600 14px Inter, sans-serif; cursor: pointer;
-         border: 1px solid #2A3342; background: transparent; color: #E6EAF0; }
-  .btn.main { background: #E6EAF0; color: #0B0E13; border: 0; }
-  .btn.go { background: #FF453A; color: #0B0E13; border: 0; width: 100%; margin-top: 12px; }
-  .btn:disabled { opacity: .4; cursor: default; }
-  aside { flex: 1 1 320px; max-width: 420px; display: flex; flex-direction: column; gap: 16px; }
-  .card { background: #131821; border: 1px solid #1E2531; border-radius: 12px; padding: 18px; }
-  .label { font-size: 12px; font-weight: 600; letter-spacing: .1em; color: #8C97A8; margin-bottom: 12px; }
-  .src { width: 100%; min-height: 40px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
-         background: transparent; border: 0; border-bottom: 1px solid #1E2531; color: #E6EAF0; font-size: 12px;
-         text-align: left; padding: 0 8px; cursor: pointer; }
-  .src.picked { background: #1A212C; outline: 1px solid #3A4454; }
-  .src .tag { color: #8C97A8; }
-  .drop { display: block; margin-top: 12px; border: 1px dashed #3A4454; border-radius: 10px; padding: 14px; text-align: center;
-          font-size: 13px; color: #8C97A8; cursor: pointer; }
-  .drop:hover, .drop.over { border-color: #FF453A; color: #E6EAF0; background: #1A212C; }
-  .drop progress { width: 100%; margin-top: 8px; accent-color: #FF453A; }
-  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-  .k { font-size: 12px; color: #8C97A8; } .v { font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
-  .sw { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px;
-        border-bottom: 1px solid #1E2531; cursor: pointer; font-size: 14px; }
-  .sw:last-of-type { border-bottom: 0; }
-  .sw input { width: 20px; height: 20px; accent-color: #FF453A; cursor: pointer; }
-  .note { font-size: 12px; color: #8C97A8; margin-top: 8px; }
-  .files { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
-  .files a { font-size: 13px; }
-  .files .what { color: #8C97A8; font-size: 12px; }
+  .readout .v { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  main { display: flex; flex-wrap: wrap; gap: 20px; padding: 20px 28px 40px; }
+  section.video { flex: 999 1 640px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+  aside { flex: 1 1 330px; max-width: 420px; display: flex; flex-direction: column; gap: 14px; }
+
+  /* telemetry line above the video */
+  .tele { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+          font: 500 12px var(--mono); letter-spacing: .08em; color: var(--muted); }
+  .tele .src-now { display: flex; align-items: center; gap: 10px; color: var(--text); font-weight: 600; letter-spacing: .04em; }
+  .kbd { border: 1px solid var(--line-hi); border-bottom-width: 2px; border-radius: 3px; padding: 0 5px; color: var(--text); }
+
+  /* the video stage: brackets, grid, reticle */
+  .stage { position: relative; min-height: 420px; display: flex; align-items: center; justify-content: center;
+           overflow: hidden; border: 1px solid var(--line); background:
+           radial-gradient(circle at 50% 50%, rgba(94, 242, 194, .06), transparent 60%),
+           linear-gradient(rgba(94, 242, 194, .05) 1px, transparent 1px) 0 0 / 32px 32px,
+           linear-gradient(90deg, rgba(94, 242, 194, .05) 1px, transparent 1px) 0 0 / 32px 32px, #030709; }
+  .corner { position: absolute; width: 22px; height: 22px; border: 0 solid var(--hud); pointer-events: none; z-index: 2; }
+  .corner.tl { top: 8px; left: 8px; border-top-width: 2px; border-left-width: 2px; }
+  .corner.tr { top: 8px; right: 8px; border-top-width: 2px; border-right-width: 2px; }
+  .corner.bl { bottom: 8px; left: 8px; border-bottom-width: 2px; border-left-width: 2px; }
+  .corner.br { bottom: 8px; right: 8px; border-bottom-width: 2px; border-right-width: 2px; }
+  .stage.live .corner { border-color: var(--target); }
+  #stream { display: none; max-width: 100%; max-height: 74vh; cursor: crosshair; position: relative; z-index: 1; }
+  .empty { position: relative; text-align: center; padding: 24px; z-index: 1; }
+  .reticle { width: 120px; height: 120px; margin: 0 auto 18px; position: relative; }
+  .reticle svg { width: 100%; height: 100%; }
+  .reticle .spin { transform-origin: 60px 60px; animation: spin 6s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .empty .big { font: 700 18px var(--mono); letter-spacing: .3em; color: var(--hud-dim); }
+  .empty .small { margin-top: 8px; color: var(--muted); font-size: 14px; }
+  .scanbar { position: absolute; left: 0; right: 0; height: 80px; top: -80px; pointer-events: none;
+             background: linear-gradient(180deg, transparent, rgba(94, 242, 194, .06), transparent);
+             animation: scan 4s linear infinite; }
+  @keyframes scan { to { top: 100%; } }
+  .stage.live .scanbar { display: none; }
+  .ring { position: absolute; width: 30px; height: 30px; margin: -15px 0 0 -15px; border: 2px solid var(--target);
+          pointer-events: none; animation: ping .6s ease-out forwards; z-index: 3; }
+  @keyframes ping { from { transform: scale(.4) rotate(45deg); opacity: 1; } to { transform: scale(1.7) rotate(45deg); opacity: 0; } }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .controls .note { margin-left: 6px; }
+
+  /* source list with previews */
+  .src { width: 100%; display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 10px; align-items: center;
+         background: transparent; border: 1px solid transparent; border-bottom-color: var(--line); color: var(--text);
+         text-align: left; padding: 7px 6px; cursor: pointer; font: 12px var(--mono); border-radius: 0; }
+  .src:hover { background: rgba(94, 242, 194, .04); }
+  .src.picked { background: var(--hud-faint); border: 1px solid rgba(94, 242, 194, .5); }
+  .src .thumb { width: 64px; height: 36px; background: #0A1619 center / cover no-repeat; border: 1px solid var(--line);
+                display: flex; align-items: center; justify-content: center; color: var(--hud-dim); }
+  .src .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .src .meta { color: var(--muted); font-size: 11px; margin-top: 2px; }
+  .src .tag { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--faint);
+              border: 1px solid var(--line-hi); padding: 1px 5px; }
+  .src .tag.up { color: var(--hud-dim); }
+  .src .tag.cam { color: var(--target); border-color: rgba(255, 69, 58, .4); }
+  .drop { display: block; margin-top: 12px; border: 1px dashed var(--line-hi); padding: 14px; text-align: center;
+          font-size: 12px; color: var(--muted); cursor: pointer; transition: border-color .15s, color .15s; }
+  .drop:hover, .drop.over { border-color: var(--hud); color: var(--hud); background: var(--hud-faint); }
+  .drop progress { width: 100%; margin-top: 8px; accent-color: var(--hud); }
+  #startBtn { width: 100%; margin-top: 12px; }
+
+  .runline { margin-top: 10px; font: 11px var(--mono); color: var(--muted); letter-spacing: .04em; }
   #map { width: 100%; height: auto; display: block; max-height: 340px; }
-  .legend { display: flex; gap: 16px; margin-top: 10px; font-size: 13px; color: #C9D1DC; }
+  .legend { display: flex; gap: 16px; margin-top: 10px; font: 11px var(--mono); letter-spacing: .08em; color: var(--muted); }
   .legend span { display: flex; align-items: center; gap: 6px; }
-  .ldot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
-  #events { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: #C9D1DC;
+  .ldot { width: 8px; height: 8px; display: inline-block; }
+  #events { display: flex; flex-direction: column; gap: 6px; font: 12px var(--mono); color: var(--text);
             max-height: 220px; overflow-y: auto; }
-  #events .t { color: #8C97A8; margin-right: 8px; }
-  .error { display: none; margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: #3A1416;
-           color: #FFB4AE; font-size: 13px; }
+  #events .t { color: var(--faint); margin-right: 8px; }
+  .files { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+  .files a { font: 12px var(--mono); }
+  .files .what { color: var(--muted); font-size: 12px; }
+  .sw { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 42px;
+        border-bottom: 1px solid var(--line); cursor: pointer; font-size: 14px; }
+  .sw:last-of-type { border-bottom: 0; }
+  .sw input { appearance: none; width: 34px; height: 18px; border: 1px solid var(--line-hi); border-radius: 9px;
+              position: relative; cursor: pointer; background: #061013; transition: background .15s, border-color .15s; flex: none; }
+  .sw input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%;
+                     background: var(--faint); transition: transform .15s, background .15s; }
+  .sw input:checked { border-color: var(--hud); background: rgba(94, 242, 194, .15); }
+  .sw input:checked::after { transform: translateX(16px); background: var(--hud); }
+  .sw input:disabled { opacity: .45; cursor: default; }
 </style>
 </head>
 <body>
-<header>
+<header class="hud-header">
   <a class="brand" href="/">
-    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#FF453A" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="3"></circle><path d="M12 1v4M12 19v4M1 12h4M19 12h4"></path></svg>
-    <span class="name">DRONE TRACKER</span>
-    <span class="chip mono">YOLO26-s · 1280</span>
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#FF453A" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="3"></circle><path d="M12 1v4M12 19v4M1 12h4M19 12h4"></path></svg>
+    <span><span class="name">DRONE TRACKER</span><br><span class="sub">YOLO26-S · 1280 · BYTETRACK</span></span>
   </a>
-  <nav aria-label="Pages">
+  <div class="sys">
+    <span class="chip" id="sysChip"><span id="sysDot" class="dot"></span><span id="sysWord">STANDBY</span></span>
+    <span class="chip" id="clock">--:--:-- UTC</span>
+  </div>
+  <nav class="pages" aria-label="Pages">
     <span class="on">Live</span>
     <span class="soon" title="coming soon">What if?</span>
     <a href="/drone/results">Results</a>
-    <a class="home" href="/">← Home</a>
+    <a href="/">← Home</a>
   </nav>
 </header>
 
 <main>
   <section class="video" aria-label="Live video">
-    <div class="bar">
-      <div class="row" style="gap:10px">
-        <span id="dot" class="dot"></span>
-        <span id="sourceLabel" style="font-weight:600;font-size:15px">No video running</span>
-      </div>
-      <div class="hint">Click a drone to follow it · Space = pause</div>
+    <div class="tele">
+      <div class="src-now"><span id="dot" class="dot"></span><span id="sourceLabel">No video running</span></div>
+      <div>Click a drone to follow it · <span class="kbd">Space</span> pause</div>
     </div>
     <div class="stage" id="stage">
-      <div class="empty" id="empty">Pick a camera or a video on the right, then press <b>Start</b>.</div>
+      <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+      <div class="scanbar"></div>
+      <div class="empty" id="empty">
+        <div class="reticle" aria-hidden="true">
+          <svg viewBox="0 0 120 120" fill="none">
+            <circle cx="60" cy="60" r="52" stroke="#1E4248"></circle>
+            <circle cx="60" cy="60" r="30" stroke="#1E4248"></circle>
+            <g class="spin"><path d="M60 8 A52 52 0 0 1 112 60" stroke="#5EF2C2" stroke-width="2"></path></g>
+            <path d="M60 0v16M60 104v16M0 60h16M104 60h16" stroke="#3C9C82"></path>
+            <circle cx="60" cy="60" r="2" fill="#5EF2C2"></circle>
+          </svg>
+        </div>
+        <div class="big">NO SIGNAL</div>
+        <div class="small">Pick a camera or a video on the right, then press <b>Start</b>.</div>
+      </div>
       <img id="stream" alt="Live drone video: the red box is the target, yellow boxes are other drones">
     </div>
-    <div class="row">
-      <button class="btn main" id="pauseBtn" type="button" disabled>Pause</button>
-      <button class="btn" id="stopBtn" type="button" disabled>Stop</button>
-      <span class="hint">Video and CSV files are saved automatically for every run</span>
+    <div class="controls">
+      <button class="btn" id="pauseBtn" type="button" disabled>Pause</button>
+      <button class="btn danger" id="stopBtn" type="button" disabled>Stop</button>
+      <span class="note">Video and CSV files are saved automatically for every run</span>
     </div>
   </section>
 
   <aside aria-label="Controls">
-    <div class="card">
-      <div class="label">SOURCE</div>
-      <button class="src mono" type="button" data-source="camera:0"><span>Camera 0</span><span class="tag">live</span></button>
+    <div class="panel">
+      <div class="panel-title"><span>Source</span></div>
+      <button class="src" type="button" data-source="camera:0">
+        <span class="thumb"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="6" width="14" height="12" rx="1"></rect><path d="M16 10l6-3v10l-6-3"></path></svg></span>
+        <span><span class="nm">Camera 0</span><span class="meta" style="display:block">built-in webcam</span></span>
+        <span class="tag cam">live</span>
+      </button>
       <div id="clips"></div>
       <label class="drop" id="drop">
         <input type="file" id="fileInput" accept="video/*,.mp4,.mov,.avi,.mkv,.m4v" hidden>
         <span id="dropText">Drop your own video here, or click to choose (max 500 MB)</span>
         <progress id="upProgress" max="100" value="0" hidden></progress>
       </label>
-      <button class="btn go" id="startBtn" type="button" disabled>Start</button>
+      <button class="btn primary" id="startBtn" type="button" disabled>Start</button>
       <div class="error" id="error" role="alert"></div>
     </div>
 
-    <div class="card">
-      <div class="label">STATUS</div>
-      <div class="grid">
-        <div><div class="k">State</div><div class="v mono" id="trackState">–</div></div>
-        <div><div class="k">Speed</div><div class="v mono" id="speed">–</div></div>
-        <div><div class="k">Drones seen</div><div class="v mono" id="dronesSeen">–</div></div>
-        <div><div class="k">Lost pages</div><div class="v mono" id="lostPages">–</div></div>
+    <div class="panel">
+      <div class="panel-title"><span>Status</span></div>
+      <div class="readouts">
+        <div class="readout"><div class="k">State</div><div class="v" id="trackState">–</div></div>
+        <div class="readout"><div class="k">Speed</div><div class="v" id="speed">–</div></div>
+        <div class="readout"><div class="k">Drones seen</div><div class="v" id="dronesSeen">–</div></div>
+        <div class="readout"><div class="k">Lost pages</div><div class="v" id="lostPages">–</div></div>
       </div>
-      <div class="note">Run: <span class="mono" id="runState">STOPPED</span> · picture
-        <span class="mono" id="picSize">–</span> · speed = pictures reaching this page per second</div>
+      <div class="runline">RUN <span id="runState">STOPPED</span> · PICTURE <span id="picSize">–</span><br>
+        <span class="note">speed = pictures reaching this page per second</span></div>
     </div>
 
-    <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px">
-        <div class="label" style="margin:0">MAP</div>
-        <div class="note" style="margin:0">where drones are in the picture</div>
-      </div>
+    <div class="panel">
+      <div class="panel-title"><span>Map</span><span class="aside">where drones are in the picture</span></div>
       <svg id="map" viewBox="0 0 320 180" role="img" aria-label="Map of drones in the picture"></svg>
       <div class="legend">
-        <span><span class="ldot" style="background:#FF453A"></span>target</span>
-        <span><span class="ldot" style="background:#FFD60A"></span>other drone</span>
+        <span><span class="ldot" style="background:#FF453A"></span>TARGET</span>
+        <span><span class="ldot" style="background:#FFD60A"></span>OTHER DRONE</span>
       </div>
     </div>
 
-    <div class="card">
-      <div class="label">EVENTS</div>
-      <div id="events" class="mono"><div class="note">Nothing yet.</div></div>
+    <div class="panel">
+      <div class="panel-title"><span>Events</span></div>
+      <div id="events"><div class="note">Nothing yet.</div></div>
     </div>
 
-    <div class="card" id="lastRun" style="display:none">
-      <div class="label">LAST RUN</div>
-      <a class="btn go" href="/drone/report" style="display:flex;align-items:center;justify-content:center;text-decoration:none;margin:0 0 12px">Open report</a>
+    <div class="panel" id="lastRun" style="display:none">
+      <div class="panel-title"><span>Last run</span></div>
+      <a class="btn primary" href="/drone/report" style="width:100%;margin:0 0 12px">Open report</a>
       <div class="note" style="margin:0 0 6px">Raw files:</div>
       <div class="files" id="runFiles"></div>
       <button class="btn" id="finderBtn" type="button" style="width:100%">Show in Finder</button>
-      <div class="note mono" id="runFolder" style="overflow-wrap:anywhere"></div>
+      <div class="note mono" id="runFolder" style="overflow-wrap:anywhere;margin-top:8px"></div>
     </div>
 
-    <div class="card" style="padding:8px 18px">
+    <div class="panel" style="padding:8px 18px">
       <label class="sw">Flight trail<input type="checkbox" id="opt-trail" checked></label>
       <label class="sw">Crosshair<input type="checkbox" id="opt-crosshair"></label>
       <label class="sw">Magnifier<input type="checkbox" id="opt-magnifier" checked></label>
       <label class="sw">Show track numbers<input type="checkbox" id="opt-show_ids"></label>
       <label class="sw">Real time (skip frames)<input type="checkbox" id="opt-realtime"></label>
-      <div class="note" style="margin-bottom:10px">Switches are used when you press Start.
+      <div class="note" style="margin:8px 0 10px">Switches are used when you press Start.
         Real time: video files play at true speed by skipping frames the Mac cannot keep up
         with (a camera always does this). Keep it off for measurements.</div>
     </div>
@@ -235,16 +271,31 @@ function pick(button) {
   $("startBtn").disabled = false;
 }
 
+function fmtLength(seconds) {
+  const m = Math.floor(seconds / 60), s = Math.round(seconds % 60);
+  return m + ":" + String(s).padStart(2, "0");
+}
+
 function addClip(name, source, tag) {
   const b = document.createElement("button");
   b.type = "button";
-  b.className = "src mono";
+  b.className = "src";
   b.dataset.source = source;
-  const n = document.createElement("span"); n.textContent = name;
-  const t = document.createElement("span"); t.className = "tag"; t.textContent = tag;
-  b.append(n, t);
+  b.title = name;
+  const thumb = document.createElement("span"); thumb.className = "thumb";
+  thumb.style.backgroundImage = "url('/drone/thumb?source=" + encodeURIComponent(source) + "')";
+  const text = document.createElement("span");
+  const n = document.createElement("span"); n.className = "nm"; n.textContent = name; n.style.display = "block";
+  const meta = document.createElement("span"); meta.className = "meta"; meta.style.display = "block"; meta.textContent = "…";
+  text.append(n, meta);
+  const t = document.createElement("span"); t.className = "tag" + (tag === "uploaded" ? " up" : ""); t.textContent = tag;
+  b.append(thumb, text, t);
   b.addEventListener("click", () => pick(b));
   $("clips").append(b);
+  fetch("/drone/clip-info?source=" + encodeURIComponent(source))
+    .then((r) => (r.ok ? r.json() : null))
+    .then((i) => { meta.textContent = i ? fmtLength(i.seconds) + " · " + i.width + "×" + i.height : "cannot read"; })
+    .catch(() => { meta.textContent = ""; });
   return b;
 }
 
@@ -299,10 +350,14 @@ async function start() {
   try {
     await post("/drone/start", { source: picked, options });
   } catch (e) { showError(e.message); return; }
+  showStream();
+  refresh();
+}
+
+function showStream() {
   $("stream").src = "/drone/stream?t=" + Date.now();
   $("stream").style.display = "block";
   $("empty").style.display = "none";
-  refresh();
 }
 
 function ping(e) {
@@ -350,8 +405,8 @@ function drawMap(live, size) {
   const w = 320, h = size ? Math.round(320 * size[1] / size[0]) : 180;
   const map = $("map");
   map.setAttribute("viewBox", `0 0 ${w} ${h}`);
-  const parts = [svg("rect", { x: 1, y: 1, width: w - 2, height: h - 2, rx: 8, fill: "#0E1218", stroke: "#232B38" }),
-    svg("path", { d: `M${w / 3} 1v${h - 2}M${2 * w / 3} 1v${h - 2}M1 ${h / 3}h${w - 2}M1 ${2 * h / 3}h${w - 2}`, stroke: "#1B222D" })];
+  const parts = [svg("rect", { x: 1, y: 1, width: w - 2, height: h - 2, rx: 0, fill: "#030709", stroke: "#12292D" }),
+    svg("path", { d: `M${w / 3} 1v${h - 2}M${2 * w / 3} 1v${h - 2}M1 ${h / 3}h${w - 2}M1 ${2 * h / 3}h${w - 2}`, stroke: "#0E2226" })];
   if (live) {
     if (live.trail.length > 1) {
       parts.push(svg("polyline", { points: live.trail.map(([x, y]) => `${x * w},${y * h}`).join(" "),
@@ -382,7 +437,7 @@ let shownEvents = "";
 function showLive(s) {
   const live = s.live;
   $("trackState").textContent = live ? live.state : "–";
-  $("trackState").style.color = live ? (STATE_COLOR[live.state] || "#E6EAF0") : "#E6EAF0";
+  $("trackState").style.color = live ? (STATE_COLOR[live.state] || "#DCE8E4") : "#DCE8E4";
   $("speed").textContent = live && s.running && !s.paused ? live.loop_fps.toFixed(1) + " FPS" : "–";
   $("dronesSeen").textContent = live ? live.drones : "–";
   $("lostPages").textContent = live ? live.frames_lost + " / " + live.max_lost : "–";
@@ -397,7 +452,11 @@ async function refresh() {
   running = s.running;
   const word = s.error ? "ERROR" : !s.running ? "STOPPED" : s.paused ? "PAUSED" : "RUNNING";
   $("runState").textContent = word;
-  $("runState").style.color = word === "RUNNING" ? "#FF453A" : word === "PAUSED" ? "#FFD60A" : "#E6EAF0";
+  $("runState").style.color = word === "RUNNING" ? "#FF453A" : word === "PAUSED" ? "#FFD60A" : "#DCE8E4";
+  $("sysWord").textContent = word === "RUNNING" ? "TRACKING" : word === "PAUSED" ? "PAUSED" : word === "ERROR" ? "FAULT" : "STANDBY";
+  $("sysDot").className = "dot" + (word === "RUNNING" ? " live" : word === "PAUSED" ? " paused" : word === "ERROR" ? "" : " ok");
+  $("sysChip").className = "chip" + (word === "STOPPED" ? " ok" : "");
+  $("stage").classList.toggle("live", s.running);
   $("picSize").textContent = s.frame_size ? s.frame_size[0] + "×" + s.frame_size[1] : "–";
   $("dot").className = "dot" + (s.running ? (s.paused ? " paused" : " live") : "");
   $("sourceLabel").textContent = s.source ? (s.source === "camera:0" ? "Camera 0 (live)" : s.source) : "No video running";
@@ -423,6 +482,9 @@ document.addEventListener("keydown", (e) => {
 // a video dropped beside the zone must not make the browser leave the page to play it
 ["dragover", "drop"].forEach((t) => window.addEventListener(t, (e) => e.preventDefault()));
 setupDrop();
+const tick = () => { $("clock").textContent = new Date().toISOString().slice(11, 19) + " UTC"; };
+tick();
+setInterval(tick, 1000);
 loadClips().then(refresh);
 setInterval(refresh, 250);
 </script>

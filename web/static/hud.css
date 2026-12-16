@@ -1,0 +1,133 @@
+/* hud.css - the shared "defense radar HUD" look (Home + Live; Report/Results later).
+   Colour rules: red = OUR target, yellow = other drones (same as the boxes in the video).
+   The HUD itself (lines, labels, brackets) is a calm phosphor teal. Effects stay subtle
+   and switch off for "reduce motion". */
+
+:root {
+  --bg: #04080A;
+  --bg-2: #071013;
+  --panel: rgba(9, 19, 22, 0.78);
+  --line: #12292D;
+  --line-hi: #1E4248;
+  --hud: #5EF2C2;
+  --hud-dim: #3C9C82;
+  --hud-faint: rgba(94, 242, 194, 0.08);
+  --text: #DCE8E4;
+  --muted: #7D928D;
+  --faint: #4B5D59;
+  --target: #FF453A;
+  --other: #FFD60A;
+  --warn: #FFB020;
+  --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --sans: Inter, system-ui, -apple-system, sans-serif;
+  --r: 4px;
+}
+
+* { box-sizing: border-box; }
+html { background: var(--bg); }
+body {
+  margin: 0; min-height: 100vh; color: var(--text); font: 15px/1.5 var(--sans);
+  background:
+    radial-gradient(1200px 700px at 70% -10%, rgba(94, 242, 194, 0.07), transparent 60%),
+    linear-gradient(var(--hud-faint) 1px, transparent 1px) 0 0 / 48px 48px,
+    linear-gradient(90deg, var(--hud-faint) 1px, transparent 1px) 0 0 / 48px 48px,
+    var(--bg);
+  background-attachment: fixed;
+}
+/* scan lines: very faint, never block clicks */
+body::after {
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 50;
+  background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.018) 0 1px, transparent 1px 3px);
+}
+a { color: var(--hud); text-decoration: none; }
+a:hover { color: #fff; }
+.mono { font-family: var(--mono); }
+:focus-visible { outline: 1px solid var(--hud); outline-offset: 2px; }
+
+/* ---- header ---------------------------------------------------------------- */
+.hud-header {
+  position: sticky; top: 0; z-index: 40; display: flex; flex-wrap: wrap; align-items: center;
+  justify-content: space-between; gap: 14px; padding: 12px 28px;
+  background: rgba(4, 8, 10, 0.82); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--line);
+}
+.hud-header::after { /* thin bright tick under the brand */
+  content: ""; position: absolute; left: 28px; bottom: -1px; width: 120px; height: 1px;
+  background: linear-gradient(90deg, var(--hud), transparent);
+}
+.brand { display: flex; align-items: center; gap: 12px; color: var(--text); }
+.brand .name { font: 700 14px var(--mono); letter-spacing: .22em; }
+.brand .sub { font: 500 10px var(--mono); letter-spacing: .2em; color: var(--muted); }
+.sys { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font: 500 11px var(--mono);
+       letter-spacing: .14em; color: var(--muted); }
+.chip { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line-hi);
+        border-radius: var(--r); padding: 4px 9px; font: 500 11px var(--mono); letter-spacing: .12em;
+        color: var(--muted); background: rgba(9, 19, 22, .6); white-space: nowrap; }
+.chip.ok { color: var(--hud); border-color: rgba(94, 242, 194, .35); }
+.chip.off { color: var(--faint); }
+nav.pages { display: flex; flex-wrap: wrap; gap: 2px; }
+nav.pages a, nav.pages span {
+  padding: 9px 14px; border-radius: var(--r); font: 600 12px var(--mono); letter-spacing: .14em;
+  text-transform: uppercase; color: var(--muted); border: 1px solid transparent;
+}
+nav.pages a:hover { color: var(--text); border-color: var(--line-hi); }
+nav.pages .on { color: var(--hud); border-color: rgba(94, 242, 194, .35); background: var(--hud-faint); }
+nav.pages .soon { color: var(--faint); cursor: default; }
+
+/* ---- status dots ----------------------------------------------------------------- */
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); display: inline-block; flex: none; }
+.dot.ok { background: var(--hud); box-shadow: 0 0 8px var(--hud); }
+.dot.live { background: var(--target); box-shadow: 0 0 10px var(--target); animation: pulse 1.6s ease-in-out infinite; }
+.dot.paused { background: var(--other); }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+
+/* ---- panels with corner brackets --------------------------------------------------- */
+.panel {
+  position: relative; border: 1px solid var(--line); border-radius: var(--r); padding: 16px 18px;
+  background:
+    linear-gradient(var(--hud-dim), var(--hud-dim)) top left / 10px 1px no-repeat,
+    linear-gradient(var(--hud-dim), var(--hud-dim)) top left / 1px 10px no-repeat,
+    linear-gradient(var(--hud-dim), var(--hud-dim)) top right / 10px 1px no-repeat,
+    linear-gradient(var(--hud-dim), var(--hud-dim)) top right / 1px 10px no-repeat,
+    linear-gradient(var(--hud-dim), var(--hud-dim)) bottom left / 10px 1px no-repeat,
+    linear-gradient(var(--hud-dim), var(--hud-dim)) bottom left / 1px 10px no-repeat,
+    linear-gradient(var(--hud-dim), var(--hud-dim)) bottom right / 10px 1px no-repeat,
+    linear-gradient(var(--hud-dim), var(--hud-dim)) bottom right / 1px 10px no-repeat,
+    var(--panel);
+}
+.panel-title { display: flex; align-items: center; justify-content: space-between; gap: 10px;
+               font: 600 11px var(--mono); letter-spacing: .2em; color: var(--hud-dim);
+               text-transform: uppercase; margin: 0 0 12px; }
+.panel-title::before { content: ""; width: 6px; height: 6px; background: var(--hud-dim); flex: none; }
+.panel-title > span:first-child { flex: 1; }
+.panel-title .aside { font-weight: 500; letter-spacing: .06em; color: var(--faint); text-transform: none; }
+
+/* ---- readouts (big numbers) ----------------------------------------------------------- */
+.readouts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--line);
+            border: 1px solid var(--line); }
+.readout { background: var(--bg-2); padding: 10px 12px; min-width: 0; }
+.readout .k { font: 500 10px var(--mono); letter-spacing: .18em; color: var(--muted); text-transform: uppercase; }
+.readout .v { font: 700 20px var(--mono); margin-top: 2px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+
+/* ---- buttons ------------------------------------------------------------------------ */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px;
+       padding: 0 18px; border-radius: var(--r); font: 600 12px var(--mono); letter-spacing: .16em;
+       text-transform: uppercase; cursor: pointer; color: var(--text); background: transparent;
+       border: 1px solid var(--line-hi); transition: border-color .15s, background .15s, color .15s; }
+.btn:hover:not(:disabled) { border-color: var(--hud); color: var(--hud); }
+.btn.primary { background: var(--hud); color: #03110C; border-color: var(--hud); }
+.btn.primary:hover:not(:disabled) { background: #8CFFD8; color: #03110C; box-shadow: 0 0 18px rgba(94, 242, 194, .35); }
+.btn.danger:hover:not(:disabled) { border-color: var(--target); color: var(--target); }
+.btn:disabled { opacity: 1; cursor: default; color: var(--faint); background: transparent;
+                border: 1px dashed var(--line-hi); box-shadow: none; }
+
+/* ---- small things ---------------------------------------------------------------------- */
+.kicker { font: 600 11px var(--mono); letter-spacing: .24em; color: var(--hud); text-transform: uppercase; }
+.muted { color: var(--muted); }
+.note { font-size: 12px; color: var(--muted); }
+.error { display: none; margin-top: 12px; padding: 10px 12px; border-radius: var(--r); font-size: 13px;
+         border: 1px solid rgba(255, 69, 58, .45); background: rgba(255, 69, 58, .08); color: #FFB4AE; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
