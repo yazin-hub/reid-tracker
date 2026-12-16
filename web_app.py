@@ -17,6 +17,7 @@ import drone_live
 import drone_window
 import web_clips
 import web_drone
+import web_guard
 import web_results
 import web_upload
 
@@ -55,6 +56,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="Live Re-ID Tracker", lifespan=lifespan)
+web_guard.install(app)  # only this Mac's own pages (Host + Origin checks)
 app.include_router(web_drone.make_router(drone_session, CLIPS_DIR, opener=show_in_finder,
                                          uploads_dir=UPLOADS_DIR))
 app.include_router(web_upload.make_router(UPLOADS_DIR))

@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from web_app import app
 
-client = TestClient(app)
+client = TestClient(app, base_url="http://127.0.0.1:8000")  # the guard refuses other hosts
 
 
 def test_home_page_loads():
