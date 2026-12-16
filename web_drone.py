@@ -24,6 +24,7 @@ WHAT TO CHECK IF IT BREAKS
       adds bars; the page must send fractions of the PICTURE, not of the box).
 """
 
+import subprocess
 import threading
 import time
 from collections import deque
@@ -345,7 +346,10 @@ def make_router(session: DroneSession, clips_dir: Path,
             raise HTTPException(409, "no finished run yet")
         if opener is None:
             raise HTTPException(501, "opening folders is not available here")
-        opener(Path(last["folder"]))
+        try:
+            opener(Path(last["folder"]))
+        except (OSError, subprocess.CalledProcessError) as error:
+            raise HTTPException(500, f"could not open the folder: {error}") from error
         return {"opened": last["folder"]}
 
     @router.get("/stream")

@@ -418,3 +418,19 @@ def test_report_of_a_broken_csv_is_422_with_a_reason(tmp_path, clips_dir):
     r = client.get("/drone/report/data")
     assert r.status_code == 422
     assert "frames.csv" in r.json()["detail"]
+
+
+def test_show_in_finder_failure_is_reported(tmp_path, clips_dir):
+    def broken_opener(folder):
+        raise OSError("open: command not found")
+
+    client, session, _ = make_run_client(tmp_path, clips_dir, [])
+    session_router_app = FastAPI()
+    session_router_app.include_router(
+        web_drone.make_router(session, clips_dir, opener=broken_opener))
+    broken = TestClient(session_router_app)
+    client.post("/drone/start", json={"source": "a.mp4"})
+    assert wait_until(lambda: not session.is_running)
+    r = broken.post("/drone/open-folder")
+    assert r.status_code == 500
+    assert "could not open the folder" in r.json()["detail"]
