@@ -1,4 +1,4 @@
-"""Web app: FastAPI page for the drone (and later face) tracker.
+"""Web app: FastAPI pages for the drone tracker and the face tracker (preview).
 
 Run:  .venv/bin/python web_app.py        then open http://127.0.0.1:8000
       (`uvicorn web_app:app` also works, but Ctrl+C then waits for open video streams)
@@ -18,8 +18,11 @@ from fastapi.staticfiles import StaticFiles
 
 import drone_live
 import drone_window
+import pipeline
+import proposer
 import web_clips
 import web_drone
+import web_face
 import web_guard
 import web_results
 import web_upload
@@ -32,6 +35,7 @@ HOST = "127.0.0.1"   # this Mac only (it can open the camera and local videos)
 PORT = 8000
 SHUTDOWN_S = 3       # Ctrl+C: open video streams get 3 s, then are closed so the run can save
 DEMO_VIDEOS_DIR = Path.home() / "Desktop/omokai/drone-demo-fixes-one"  # before/after videos
+FACE_CLIPS_DIR = Path(__file__).parent / "clips"  # face clips: git-ignored, never uploaded
 
 
 def run_drone(source: web_drone.Source, link: drone_window.LiveLink,
@@ -52,19 +56,39 @@ def show_in_finder(folder: Path) -> None:
     subprocess.run(["open", str(folder)], check=True)  # a failure reaches the page
 
 
+def run_face(source: web_drone.Source, link: drone_window.LiveLink,
+             options: web_drone.Options) -> None:
+    """The real face worker: pipeline.py (modules 1-8); the page clicks the target."""
+    video = source if isinstance(source, int) else str(source)
+    pipeline.run(video, proposer.load_config(), None, show=False, click=True, every=1,
+                 link=link)
+
+
 drone_session = web_drone.DroneSession(run_drone)
+face_session = web_face.make_session(run_face)
+
+
+def drone_busy() -> str | None:
+    """For the face page: why it must wait (one camera; both trackers are heavy)."""
+    return "the drone tracker is running" if drone_session.is_running else None
+
+
+def face_busy() -> str | None:
+    return "the face tracker is running" if face_session.is_running else None
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     yield
     drone_session.stop()  # on server exit the worker saves its video + CSVs first
+    face_session.stop()
 
 
 app = FastAPI(title="Live Re-ID Tracker", lifespan=lifespan)
 web_guard.install(app)  # only this Mac's own pages (Host + Origin checks)
 app.include_router(web_drone.make_router(drone_session, CLIPS_DIR, opener=show_in_finder,
-                                         uploads_dir=UPLOADS_DIR))
+                                         uploads_dir=UPLOADS_DIR, busy=face_busy))
+app.include_router(web_face.make_router(face_session, FACE_CLIPS_DIR, busy=drone_busy))
 app.include_router(web_upload.make_router(UPLOADS_DIR))
 app.include_router(web_clips.make_router(CLIPS_DIR, UPLOADS_DIR))
 app.mount("/static", StaticFiles(directory=WEB_DIR / "static"), name="static")  # hud.css
@@ -93,6 +117,11 @@ def drone_report_page() -> str:
 @app.get("/drone/results", response_class=HTMLResponse)
 def drone_results_page() -> str:
     return page("results.html")
+
+
+@app.get("/face", response_class=HTMLResponse)
+def face_page() -> str:
+    return page("face.html")
 
 
 @app.get("/health")

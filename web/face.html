@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Face tracker · Live (preview)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/hud.css">
+<style>
+  :root { --face: #30D158; }
+  .dot.live { background: var(--face); box-shadow: 0 0 10px var(--face); }
+  .readout .v { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  main { display: flex; flex-wrap: wrap; gap: 20px; padding: 20px 28px 40px; }
+  section.video { flex: 999 1 640px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+  aside { flex: 1 1 330px; max-width: 420px; display: flex; flex-direction: column; gap: 14px; }
+
+  /* telemetry line above the video */
+  .tele { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+          font: 500 12px var(--mono); letter-spacing: .08em; color: var(--muted); }
+  .tele .src-now { display: flex; align-items: center; gap: 10px; color: var(--text); font-weight: 600; letter-spacing: .04em; }
+  .kbd { border: 1px solid var(--line-hi); border-bottom-width: 2px; border-radius: 3px; padding: 0 5px; color: var(--text); }
+
+  /* the video stage: brackets, grid, reticle */
+  .stage { position: relative; min-height: 420px; display: flex; align-items: center; justify-content: center;
+           overflow: hidden; border: 1px solid var(--line); background:
+           radial-gradient(circle at 50% 50%, rgba(94, 242, 194, .06), transparent 60%),
+           linear-gradient(rgba(94, 242, 194, .05) 1px, transparent 1px) 0 0 / 32px 32px,
+           linear-gradient(90deg, rgba(94, 242, 194, .05) 1px, transparent 1px) 0 0 / 32px 32px, #030709; }
+  .corner { position: absolute; width: 22px; height: 22px; border: 0 solid var(--hud); pointer-events: none; z-index: 2; }
+  .corner.tl { top: 8px; left: 8px; border-top-width: 2px; border-left-width: 2px; }
+  .corner.tr { top: 8px; right: 8px; border-top-width: 2px; border-right-width: 2px; }
+  .corner.bl { bottom: 8px; left: 8px; border-bottom-width: 2px; border-left-width: 2px; }
+  .corner.br { bottom: 8px; right: 8px; border-bottom-width: 2px; border-right-width: 2px; }
+  .stage.live .corner { border-color: var(--face); }
+  #stream { display: none; max-width: 100%; max-height: 74vh; cursor: crosshair; position: relative; z-index: 1; }
+  .empty { position: relative; text-align: center; padding: 24px; z-index: 1; }
+  .reticle { width: 120px; height: 120px; margin: 0 auto 18px; position: relative; }
+  .reticle svg { width: 100%; height: 100%; }
+  .reticle .spin { transform-origin: 60px 60px; animation: spin 6s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .empty .big { font: 700 18px var(--mono); letter-spacing: .3em; color: var(--hud-dim); }
+  .empty .small { margin-top: 8px; color: var(--muted); font-size: 14px; }
+  .scanbar { position: absolute; left: 0; right: 0; height: 80px; top: -80px; pointer-events: none;
+             background: linear-gradient(180deg, transparent, rgba(94, 242, 194, .06), transparent);
+             animation: scan 4s linear infinite; }
+  @keyframes scan { to { top: 100%; } }
+  .stage.live .scanbar { display: none; }
+  .ring { position: absolute; width: 30px; height: 30px; margin: -15px 0 0 -15px; border: 2px solid var(--face);
+          pointer-events: none; animation: ping .6s ease-out forwards; z-index: 3; }
+  @keyframes ping { from { transform: scale(.4) rotate(45deg); opacity: 1; } to { transform: scale(1.7) rotate(45deg); opacity: 0; } }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .controls .note { margin-left: 6px; }
+
+  /* source list */
+  .src { width: 100%; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 10px; align-items: center;
+         background: transparent; border: 1px solid transparent; border-bottom-color: var(--line); color: var(--text);
+         text-align: left; padding: 9px 6px; cursor: pointer; font: 12px var(--mono); border-radius: 0; }
+  .src:hover { background: rgba(94, 242, 194, .04); }
+  .src.picked { background: var(--hud-faint); border: 1px solid rgba(94, 242, 194, .5); }
+  .src .ic { color: var(--hud-dim); display: flex; justify-content: center; }
+  .src .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .src .tag { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--faint);
+              border: 1px solid var(--line-hi); padding: 1px 5px; }
+  .src .tag.cam { color: var(--face); border-color: rgba(48, 209, 88, .4); }
+  #clips { max-height: 300px; overflow-y: auto; }
+  #startBtn { width: 100%; margin-top: 12px; }
+  /* while a video runs: Status + Events first, the source list folds to one line */
+  .when-running { display: none; line-height: 1.6; }
+  body.running .when-running { display: block; }
+  body.running .when-idle { display: none; }
+  body.running #sourcePanel { order: 9; }
+  .runline { margin-top: 10px; font: 11px var(--mono); color: var(--muted); letter-spacing: .04em; }
+  #events { display: flex; flex-direction: column; gap: 6px; font: 12px var(--mono); color: var(--text);
+            max-height: 240px; overflow-y: auto; }
+  #events .t { color: var(--faint); margin-right: 8px; }
+  .preview { border-color: rgba(255, 214, 10, .35); }
+  .preview .panel-title span { color: var(--other); }
+  .preview ul { margin: 6px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.6; color: var(--muted); }
+  .preview b { color: var(--text); font-weight: 600; }
+  .chip.pv { color: var(--other); border-color: rgba(255, 214, 10, .4); }
+</style>
+</head>
+<body>
+<header class="hud-header">
+  <a class="brand" href="/">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#30D158" stroke-width="1.6" aria-hidden="true"><rect x="4" y="3" width="16" height="18"></rect><circle cx="12" cy="10" r="3.2"></circle><path d="M7 19c1-3 9-3 10 0"></path></svg>
+    <span><span class="name">FACE TRACKER</span><br><span class="sub">YUNET · BYTETRACK · SFACE RE-ID</span></span>
+  </a>
+  <div class="sys">
+    <span class="chip pv">PREVIEW</span>
+    <span class="chip" id="sysChip"><span id="sysDot" class="dot"></span><span id="sysWord">STANDBY</span></span>
+    <span class="chip" id="clock">--:--:-- UTC</span>
+  </div>
+  <nav class="pages" aria-label="Pages">
+    <span class="on">Live</span>
+    <a href="/drone">Drone</a>
+    <a href="/">← Home</a>
+  </nav>
+</header>
+
+<main>
+  <section class="video" aria-label="Live video">
+    <div class="tele">
+      <div class="src-now"><span id="dot" class="dot"></span><span id="sourceLabel">No video running</span></div>
+      <div>Click a face to follow it · <span class="kbd">Space</span> pause</div>
+    </div>
+    <div class="stage" id="stage">
+      <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+      <div class="scanbar"></div>
+      <div class="empty" id="empty">
+        <div class="reticle" aria-hidden="true">
+          <svg viewBox="0 0 120 120" fill="none">
+            <circle cx="60" cy="60" r="52" stroke="#1E4248"></circle>
+            <circle cx="60" cy="60" r="30" stroke="#1E4248"></circle>
+            <g class="spin"><path d="M60 8 A52 52 0 0 1 112 60" stroke="#5EF2C2" stroke-width="2"></path></g>
+            <path d="M60 0v16M60 104v16M0 60h16M104 60h16" stroke="#3C9C82"></path>
+            <circle cx="60" cy="60" r="2" fill="#5EF2C2"></circle>
+          </svg>
+        </div>
+        <div class="big">NO SIGNAL</div>
+        <div class="small">Pick the camera or a clip on the right, press <b>Start</b>, then click a face.</div>
+      </div>
+      <img id="stream" alt="Live face video: the green box is the person being followed">
+    </div>
+    <div class="controls">
+      <button class="btn" id="pauseBtn" type="button" disabled>Pause</button>
+      <button class="btn danger" id="stopBtn" type="button" disabled>Stop</button>
+      <span class="note">Click another face = new target (it starts learning from zero)</span>
+    </div>
+  </section>
+
+  <aside aria-label="Controls">
+    <div class="panel" id="sourcePanel">
+      <div class="panel-title"><span>Source</span></div>
+      <div class="when-running note">Running: <b id="runningName" class="mono"></b><br>
+        Press Stop to pick another source.</div>
+      <div class="when-idle">
+      <button class="src" type="button" data-source="camera:0">
+        <span class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="6" width="14" height="12" rx="1"></rect><path d="M16 10l6-3v10l-6-3"></path></svg></span>
+        <span class="nm">Camera 0</span>
+        <span class="tag cam">live</span>
+      </button>
+      <div id="clips"></div>
+      <button class="btn primary" id="startBtn" type="button" disabled>Start</button>
+      </div>
+      <div class="error" id="error" role="alert"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title"><span>Status</span></div>
+      <div class="readouts">
+        <div class="readout"><div class="k">State</div><div class="v" id="trackState">–</div></div>
+        <div class="readout"><div class="k">Match score</div><div class="v" id="score">–</div></div>
+        <div class="readout"><div class="k">Faces seen</div><div class="v" id="faces">–</div></div>
+        <div class="readout"><div class="k">Learned views</div><div class="v" id="gallery">–</div></div>
+      </div>
+      <div class="runline">RUN <span id="runState">STOPPED</span> · CHECK <span id="verdict">–</span> · <span id="speed">–</span><br>
+        <span class="note">match score = how much this face looks like the target (lock at 0.50)</span></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title"><span>Events</span></div>
+      <div id="events"><div class="note">Nothing yet.</div></div>
+    </div>
+
+    <div class="panel preview">
+      <div class="panel-title"><span>Preview: what is tested</span></div>
+      <ul>
+        <li><b>Tested on real video:</b> one person leaves and comes back: locked again (twice, own clip).</li>
+        <li><b>Not tested yet:</b> two people, crossing in front of each other, look-alikes, light changes.
+          Own clips still to film; numbers come after that.</li>
+      </ul>
+    </div>
+  </aside>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let picked = null;
+let running = false;
+
+function showError(text) {
+  $("error").textContent = text || "";
+  $("error").style.display = text ? "block" : "none";
+}
+async function post(url, body) {
+  const r = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : r.statusText);
+  return data;
+}
+function pick(button) {
+  if (running) return;
+  document.querySelectorAll(".src").forEach((b) => b.classList.remove("picked"));
+  button.classList.add("picked");
+  picked = button.dataset.source;
+  $("startBtn").disabled = false;
+}
+async function loadClips() {
+  let data = { clips: [] };
+  try { data = await (await fetch("/face/clips")).json(); } catch { /* list stays empty */ }
+  $("clips").replaceChildren(...data.clips.map((name) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "src";
+    b.dataset.source = name;
+    const ic = document.createElement("span"); ic.className = "ic"; ic.textContent = "▶";
+    const nm = document.createElement("span"); nm.className = "nm"; nm.textContent = name;
+    const tag = document.createElement("span"); tag.className = "tag"; tag.textContent = "clip";
+    b.append(ic, nm, tag);
+    b.addEventListener("click", () => pick(b));
+    return b;
+  }));
+  document.querySelector('.src[data-source="camera:0"]').addEventListener("click", (e) => pick(e.currentTarget));
+}
+async function start() {
+  if (!picked) return;
+  showError("");
+  $("startBtn").disabled = true;
+  try { await post("/face/start", { source: picked }); } catch (e) { showError(e.message); refresh(); return; }
+  showStream();
+  refresh();
+}
+function showStream() {
+  $("stream").src = "/face/stream?t=" + Date.now();
+  $("stream").style.display = "block";
+  $("empty").style.display = "none";
+}
+function ping(e) {
+  const stage = $("stage").getBoundingClientRect();
+  const ring = document.createElement("div");
+  ring.className = "ring";
+  ring.style.left = (e.clientX - stage.left) + "px";
+  ring.style.top = (e.clientY - stage.top) + "px";
+  $("stage").append(ring);
+  setTimeout(() => ring.remove(), 700);
+}
+async function clickPicture(e) {
+  if (!running) return;
+  const box = $("stream").getBoundingClientRect();  // the <img> box IS the picture
+  const x = (e.clientX - box.left) / box.width;
+  const y = (e.clientY - box.top) / box.height;
+  if (x < 0 || x > 1 || y < 0 || y > 1) return;
+  ping(e);
+  try { await post("/face/click", { x, y }); } catch (err) { showError(err.message); }
+}
+async function togglePause() {
+  if (!running) return;
+  try { await post("/face/pause"); refresh(); } catch (e) { showError(e.message); }
+}
+async function stop() {
+  $("stopBtn").disabled = true;
+  try { await post("/face/stop"); } catch (e) { showError(e.message); }
+  refresh();
+}
+// same colours as the boxes in the video (render.py)
+const STATE_COLOR = { "TRACKING": "#30D158", "LOST": "#FF9F0A", "SEARCHING": "#FF9F0A",
+                      "CONFIRMING": "#FFD60A", "IDLE": "#8C97A8" };
+function eventColor(name) {
+  if (name.startsWith("SUSPECT")) return "#FF453A";
+  if (name === "RE-LOCKED" || name === "RECOVERED") return "#30D158";
+  return "#FF9F0A";
+}
+function fmtTime(seconds) {
+  const m = Math.floor(seconds / 60), s = (seconds % 60).toFixed(1);
+  return m + ":" + s.padStart(4, "0");
+}
+let shownEvents = "";
+function showEvents(list) {
+  const key = list.map((e) => e.seconds + e.event).join("|");
+  if (key === shownEvents) return;
+  shownEvents = key;
+  if (!list.length) { $("events").replaceChildren(Object.assign(document.createElement("div"), { className: "note", textContent: "Nothing yet." })); return; }
+  $("events").replaceChildren(...list.slice().reverse().map((e) => {
+    const row = document.createElement("div");
+    const t = document.createElement("span"); t.className = "t"; t.textContent = fmtTime(e.seconds);
+    const txt = document.createElement("span");
+    txt.textContent = e.event + (e.target_id === null ? "" : " · ID " + e.target_id);
+    txt.style.color = eventColor(e.event);
+    row.append(t, txt);
+    return row;
+  }));
+}
+function showLive(s) {
+  const live = s.live;
+  $("trackState").textContent = live ? live.state : "–";
+  $("trackState").style.color = live ? (STATE_COLOR[live.state] || "#DCE8E4") : "#DCE8E4";
+  $("score").textContent = live && live.score !== null ? live.score.toFixed(2) : "–";
+  $("faces").textContent = live ? live.faces : "–";
+  $("gallery").textContent = live ? live.gallery : "–";
+  $("verdict").textContent = live ? live.verdict : "–";
+  $("speed").textContent = live && s.running && !s.paused ? live.loop_fps.toFixed(1) + " FPS" : "–";
+  showEvents(s.events);
+}
+async function refresh() {
+  let s;
+  try { s = await (await fetch("/face/state")).json(); } catch { return; }
+  running = s.running;
+  document.body.classList.toggle("running", s.running);
+  $("runningName").textContent = s.source === "camera:0" ? "Camera 0" : (s.source || "");
+  if (s.running && $("stream").style.display !== "block") showStream();
+  const word = s.error ? "ERROR" : !s.running ? "STOPPED" : s.stopping ? "STOPPING" : s.paused ? "PAUSED" : "RUNNING";
+  $("runState").textContent = word;
+  $("runState").style.color = word === "RUNNING" ? "#30D158" : word === "PAUSED" ? "#FFD60A" : "#DCE8E4";
+  $("sysWord").textContent = word === "RUNNING" ? "TRACKING" : word === "PAUSED" ? "PAUSED" : word === "STOPPING" ? "STOPPING…" : word === "ERROR" ? "FAULT" : "STANDBY";
+  $("sysDot").className = "dot" + (word === "RUNNING" ? " live" : word === "PAUSED" ? " paused" : word === "ERROR" ? "" : " ok");
+  $("sysChip").className = "chip" + (word === "STOPPED" ? " ok" : "");
+  $("stage").classList.toggle("live", s.running);
+  $("dot").className = "dot" + (s.running ? (s.paused ? " paused" : " live") : "");
+  $("sourceLabel").textContent = s.source ? (s.source === "camera:0" ? "Camera 0 (live)" : s.source) : "No video running";
+  $("pauseBtn").textContent = s.paused ? "Play" : "Pause";
+  $("pauseBtn").disabled = !s.running;
+  $("stopBtn").disabled = !s.running || s.stopping;
+  $("startBtn").disabled = s.running || !picked;
+  if (s.error) showError("The tracker stopped: " + s.error);
+  showLive(s);
+}
+$("startBtn").addEventListener("click", start);
+$("pauseBtn").addEventListener("click", togglePause);
+$("stopBtn").addEventListener("click", stop);
+$("stream").addEventListener("click", clickPicture);
+document.querySelectorAll("button").forEach((b) => b.addEventListener("mouseup", () => b.blur()));
+document.addEventListener("keydown", (e) => {
+  if (e.code === "Space" && e.target.tagName !== "INPUT") { e.preventDefault(); togglePause(); }
+});
+const tick = () => { $("clock").textContent = new Date().toISOString().slice(11, 19) + " UTC"; };
+tick();
+setInterval(tick, 1000);
+loadClips().then(refresh);
+setInterval(refresh, 250);
+</script>
+</body>
+</html>

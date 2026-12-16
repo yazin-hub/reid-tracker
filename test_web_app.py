@@ -3,6 +3,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+import web_app
 from web_app import app
 
 client = TestClient(app, base_url="http://127.0.0.1:8000")  # the guard refuses other hosts
@@ -20,11 +21,26 @@ def test_home_has_drone_card_linking_to_drone_page():
     assert 'href="/drone"' in html
 
 
-def test_home_shows_face_as_coming_soon_without_link():
+def test_home_links_face_as_a_preview():
     html = client.get("/").text
-    assert "Face" in html
-    assert "coming soon" in html.lower()
-    assert 'href="/face"' not in html
+    assert 'href="/face"' in html
+    assert "PREVIEW" in html
+    assert "coming soon" not in html.lower()
+
+
+def test_face_page_says_honestly_what_is_tested():
+    r = client.get("/face")
+    assert r.status_code == 200
+    html = r.text
+    assert "/static/hud.css" in html
+    assert "PREVIEW" in html
+    assert "Not tested yet" in html and "crossing" in html
+    for route in ("/face/start", "/face/stream", "/face/click", "/face/state", "/face/stop"):
+        assert route in html
+
+
+def test_face_and_drone_never_run_at_the_same_time():
+    assert web_app.drone_busy() is None and web_app.face_busy() is None
 
 
 def test_health_endpoint():
