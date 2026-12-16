@@ -10,6 +10,7 @@ WHAT IT DOES
       POST /drone/pause   toggles pause;  POST /drone/stop;  GET /drone/state
       GET  /drone/files/<name>  a file of the LAST finished run (only RESULT_FILES)
       POST /drone/open-folder   show that run's folder in Finder
+      GET  /drone/report/data   that run explained (web_report.py), for the report page
 
 WHY FRACTIONS FOR CLICKS
     The browser shows the picture at any size. 0..1 fractions times the real frame
@@ -34,6 +35,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 import drone_window
+import web_report
 
 VIDEO_TYPES = {".mp4", ".mov", ".avi", ".mkv", ".m4v"}
 CAMERAS = {"camera:0": 0}  # only the built-in webcam
@@ -266,6 +268,15 @@ def make_router(session: DroneSession, clips_dir: Path,
         if path is None:
             raise HTTPException(404, "no such file in the last run")
         return FileResponse(path)
+
+    @router.get("/report/data")
+    def report_data() -> dict[str, Any]:
+        last = session.last_run()
+        report = None if last is None or session.last_video is None else web_report.build(
+            Path(last["folder"]), session.last_video)
+        if report is None:
+            raise HTTPException(404, "no finished run with a frames.csv yet")
+        return {**report, "source": session.source}
 
     @router.post("/open-folder")
     def open_folder() -> dict[str, str]:

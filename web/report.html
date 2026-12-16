@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Drone tracker · Run report</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  body { margin: 0; background: #0B0E13; color: #E6EAF0; font-family: Inter, system-ui, sans-serif; min-height: 100vh; }
+  a { color: #9FB3C8; } a:hover { color: #E6EAF0; }
+  .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px;
+           padding: 14px 28px; border-bottom: 1px solid #1E2531; background: #0E1218; }
+  .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: #E6EAF0; }
+  .brand .name { font-weight: 700; font-size: 16px; letter-spacing: .08em; }
+  nav { display: flex; flex-wrap: wrap; gap: 4px; }
+  nav a, nav span { text-decoration: none; padding: 10px 16px; border-radius: 8px; font-weight: 500; font-size: 14px; }
+  nav .on { background: #1A212C; color: #E6EAF0; font-weight: 600; }
+  nav .home { border: 1px solid #2A3342; }
+  main { max-width: 1240px; margin: 0 auto; padding: 28px; display: flex; flex-direction: column; gap: 20px; }
+  .kicker { font-size: 12px; font-weight: 600; letter-spacing: .1em; color: #8C97A8; }
+  h1 { margin: 6px 0 8px; font-size: 32px; letter-spacing: -.01em; overflow-wrap: anywhere; }
+  .verdict { font-size: 18px; color: #C9D1DC; line-height: 1.5; max-width: 880px; margin: 0; }
+  .card { background: #131821; border: 1px solid #1E2531; border-radius: 12px; padding: 18px; }
+  .label { font-size: 12px; font-weight: 600; letter-spacing: .1em; color: #8C97A8; margin-bottom: 12px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .tile { background: #131821; border: 1px solid #1E2531; border-radius: 12px; padding: 14px 16px; }
+  .tile .k { font-size: 12px; color: #8C97A8; }
+  .tile .v { font-size: 24px; font-weight: 700; margin-top: 4px; }
+  .tile .s { font-size: 12px; color: #8C97A8; margin-top: 2px; }
+  .bar { display: flex; height: 28px; border-radius: 6px; overflow: hidden; background: #0E1218; }
+  .bar div { height: 100%; cursor: pointer; }
+  .axis { display: flex; justify-content: space-between; font-size: 12px; color: #8C97A8; margin-top: 6px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 12px; font-size: 13px; color: #C9D1DC; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .sq { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+  .cols { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+  .cols > .card { flex: 1 1 420px; min-width: 0; }
+  video { width: 100%; max-height: 70vh; border-radius: 8px; background: #000; display: block; }
+  .ev { display: grid; grid-template-columns: 64px 14px 1fr; gap: 10px; align-items: start; width: 100%;
+        background: transparent; border: 0; border-bottom: 1px solid #1E2531; color: #E6EAF0; text-align: left;
+        padding: 10px 4px; font: 14px Inter, sans-serif; cursor: pointer; }
+  .ev:hover { background: #1A212C; }
+  .ev .t { color: #8C97A8; font-size: 13px; }
+  .ev .sq { margin-top: 3px; }
+  .glossary { display: grid; grid-template-columns: 140px 1fr; gap: 8px 14px; font-size: 14px; color: #C9D1DC; }
+  .raw { display: flex; flex-wrap: wrap; gap: 16px; font-size: 13px; }
+  .empty { color: #8C97A8; font-size: 15px; }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="/">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#FF453A" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="3"></circle><path d="M12 1v4M12 19v4M1 12h4M19 12h4"></path></svg>
+    <span class="name">DRONE TRACKER</span>
+  </a>
+  <nav aria-label="Pages">
+    <a href="/drone">Live</a>
+    <span class="on">Run report</span>
+    <a class="home" href="/">← Home</a>
+  </nav>
+</header>
+
+<main>
+  <div id="nothing" class="card empty" style="display:none">
+    No finished run yet. Go to <a href="/drone">Live</a>, run a video, then come back.
+  </div>
+
+  <div id="report" style="display:none; flex-direction:column; gap:20px">
+    <div>
+      <div class="kicker">RUN REPORT</div>
+      <h1 id="title"></h1>
+      <p class="verdict" id="verdict"></p>
+    </div>
+
+    <div class="tiles" id="tiles"></div>
+
+    <div class="card">
+      <div class="label">TIMELINE · click a block to jump there in the video</div>
+      <div class="bar" id="bar"></div>
+      <div class="axis mono"><span>0:00.0</span><span id="axisEnd"></span></div>
+      <div class="legend" id="legend"></div>
+    </div>
+
+    <div class="cols">
+      <div class="card">
+        <div class="label">VIDEO OF THIS RUN</div>
+        <video id="video" controls muted playsinline></video>
+      </div>
+      <div class="card">
+        <div class="label">WHAT HAPPENED · click to jump there</div>
+        <div id="events"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="label">WHAT THE STATES MEAN</div>
+      <div class="glossary" id="glossary"></div>
+    </div>
+
+    <div class="card">
+      <div class="label">RAW FILES (for checking numbers)</div>
+      <div class="raw">
+        <a href="/drone/files/frames.csv" class="mono">frames.csv</a>
+        <a href="/drone/files/boxes.csv" class="mono">boxes.csv</a>
+        <a id="rawVideo" class="mono"></a>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const STATES = {
+  "LOCKED":      { color: "#FF453A", text: "Following the target: it is in view and has its number." },
+  "RE-ACQUIRED": { color: "#FF9F0A", text: "Just found the target again after losing it (shown for a moment)." },
+  "LOST":        { color: "#6B7686", text: "Target not seen; the tracker keeps looking where it should be." },
+  "CONFIRMING":  { color: "#4DA3FF", text: "A drone was seen; checking it is real (must show in 3 of 5 pages)." },
+  "SEARCHING":   { color: "#2A3342", text: "No drone in view." },
+};
+const colorOf = (state) => (STATES[state] || { color: "#444" }).color;
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function jump(page, fps) {
+  const v = $("video");
+  v.currentTime = page / fps;
+  v.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+function tiles(s) {
+  const list = [
+    ["Clip length", s.seconds + " s", s.pages + " pages"],
+    ["Followed", s.followed_share + "%", "locked or just found again"],
+    ["Times lost", s.times_lost, "longest " + s.longest_lost_s + " s"],
+    ["Found again", s.times_found_again, "after being lost or renumbered"],
+    ["Pages looked at", s.pages_looked_at, "of " + s.pages + (s.pages_looked_at < s.pages ? " (real time skipped some)" : "")],
+    ["Target numbers", s.target_numbers.length ? s.target_numbers.map((n) => "#" + n).join(" ") : "–", "a new number = renumbered"],
+  ];
+  $("tiles").replaceChildren(...list.map(([k, v, sub]) => {
+    const t = el("div", "tile");
+    t.append(el("div", "k", k), el("div", "v mono", String(v)), el("div", "s", sub));
+    return t;
+  }));
+}
+
+function timeline(blocks, pages, fps) {
+  $("bar").replaceChildren(...blocks.map((b) => {
+    const d = el("div");
+    d.style.width = (100 * (b.end - b.start) / pages) + "%";
+    d.style.background = colorOf(b.state);
+    d.title = b.state + "  " + (b.start / fps).toFixed(1) + " s → " + (b.end / fps).toFixed(1) + " s";
+    d.addEventListener("click", () => jump(b.start, fps));
+    return d;
+  }));
+  const seen = [...new Set(blocks.map((b) => b.state))];
+  $("legend").replaceChildren(...seen.map((state) => {
+    const s = el("span");
+    const sq = el("span", "sq");
+    sq.style.background = colorOf(state);
+    s.append(sq, state);
+    return s;
+  }));
+}
+
+function events(list, fps) {
+  if (!list.length) { $("events").replaceChildren(el("div", "empty", "Nothing happened.")); return; }
+  $("events").replaceChildren(...list.map((e) => {
+    const b = el("button", "ev");
+    b.type = "button";
+    const sq = el("span", "sq");
+    sq.style.background = colorOf(e.state);
+    b.append(el("span", "t mono", e.time), sq, el("span", "", e.text));
+    b.addEventListener("click", () => jump(e.page, fps));
+    return b;
+  }));
+}
+
+function glossary() {
+  $("glossary").replaceChildren(...Object.entries(STATES).flatMap(([state, info]) => {
+    const name = el("span", "mono", state);
+    name.style.color = info.color === "#2A3342" ? "#8C97A8" : info.color;
+    return [name, el("span", "", info.text)];
+  }));
+}
+
+async function load() {
+  const r = await fetch("/drone/report/data");
+  if (!r.ok) { $("nothing").style.display = "block"; return; }
+  const d = await r.json();
+  $("report").style.display = "flex";
+  $("title").textContent = d.source === "camera:0" ? "Camera 0" : d.source;
+  $("verdict").textContent = d.verdict;
+  $("axisEnd").textContent = d.summary.seconds + " s";
+  $("video").src = "/drone/files/" + encodeURIComponent(d.video);
+  $("rawVideo").href = "/drone/files/" + encodeURIComponent(d.video);
+  $("rawVideo").textContent = d.video;
+  tiles(d.summary);
+  timeline(d.timeline, Math.max(d.summary.pages, 1), d.fps);
+  events(d.events, d.fps);
+  glossary();
+}
+load();
+</script>
+</body>
+</html>

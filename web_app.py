@@ -65,6 +65,11 @@ def drone_page() -> str:
     return page("drone.html")
 
 
+@app.get("/drone/report", response_class=HTMLResponse)
+def drone_report_page() -> str:
+    return page("report.html")
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}

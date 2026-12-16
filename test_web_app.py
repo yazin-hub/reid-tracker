@@ -112,3 +112,14 @@ def test_show_in_finder_uses_macos_open(monkeypatch):
     monkeypatch.setattr(wa.subprocess, "run", lambda args, check: calls.append(args))
     wa.show_in_finder(wa.Path("/some/folder"))
     assert calls == [["open", "/some/folder"]]
+
+
+def test_report_page_loads_and_reads_the_report_data():
+    r = client.get("/drone/report")
+    assert r.status_code == 200
+    assert "/drone/report/data" in r.text
+    assert 'href="/drone"' in r.text
+
+
+def test_last_run_card_links_to_the_report():
+    assert 'href="/drone/report"' in client.get("/drone").text
