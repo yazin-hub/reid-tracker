@@ -36,6 +36,7 @@ PORT = 8000
 SHUTDOWN_S = 3       # Ctrl+C: open video streams get 3 s, then are closed so the run can save
 DEMO_VIDEOS_DIR = Path.home() / "Desktop/omokai/drone-demo-fixes-one"  # before/after videos
 FACE_CLIPS_DIR = Path(__file__).parent / "clips"  # face clips: git-ignored, never uploaded
+FACE_DEMO_CLIPS = ("office.mp4", "two_people_mixkit.mp4")  # the only clips the face page shows
 
 
 def run_drone(source: web_drone.Source, link: drone_window.LiveLink,
@@ -88,7 +89,8 @@ app = FastAPI(title="Live Re-ID Tracker", lifespan=lifespan)
 web_guard.install(app)  # only this Mac's own pages (Host + Origin checks)
 app.include_router(web_drone.make_router(drone_session, CLIPS_DIR, opener=show_in_finder,
                                          uploads_dir=UPLOADS_DIR, busy=face_busy))
-app.include_router(web_face.make_router(face_session, FACE_CLIPS_DIR, busy=drone_busy))
+app.include_router(web_face.make_router(face_session, FACE_CLIPS_DIR, busy=drone_busy,
+                                        shown=FACE_DEMO_CLIPS))
 app.include_router(web_upload.make_router(UPLOADS_DIR))
 app.include_router(web_clips.make_router(CLIPS_DIR, UPLOADS_DIR))
 app.mount("/static", StaticFiles(directory=WEB_DIR / "static"), name="static")  # hud.css

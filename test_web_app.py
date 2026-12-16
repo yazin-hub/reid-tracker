@@ -234,3 +234,7 @@ def test_live_page_puts_status_and_map_first_while_running():
     assert 'id="sourcePanel"' in html and 'class="when-idle"' in html
     assert "body.running #sourcePanel { order:" in html
     assert 'document.body.classList.toggle("running", s.running)' in html
+
+
+def test_face_page_lists_only_the_two_demo_clips():
+    assert web_app.FACE_DEMO_CLIPS == ("office.mp4", "two_people_mixkit.mp4")

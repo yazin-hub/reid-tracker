@@ -45,11 +45,11 @@ def clips_dir(tmp_path):
     return tmp_path
 
 
-def make_client(clips_dir, busy=None):
+def make_client(clips_dir, busy=None, shown=None):
     worker.clicks = []
     session = web_face.make_session(worker)
     app = FastAPI()
-    app.include_router(web_face.make_router(session, clips_dir, busy=busy))
+    app.include_router(web_face.make_router(session, clips_dir, busy=busy, shown=shown))
     return TestClient(app), session
 
 
@@ -147,3 +147,13 @@ def test_drone_start_is_refused_while_the_face_tracker_runs(tmp_path):
                                              busy=lambda: "the face tracker is running"))
     r = TestClient(app).post("/drone/start", json={"source": "a.mp4"})
     assert r.status_code == 409 and "face" in r.json()["detail"]
+
+
+def test_only_the_chosen_clips_are_listed_and_startable(clips_dir):
+    (clips_dir / "office.mp4").write_bytes(b"x")
+    (clips_dir / "two_people_mixkit.mp4").write_bytes(b"x")
+    client, session = make_client(clips_dir, shown=("office.mp4", "two_people_mixkit.mp4", "gone.mp4"))
+    assert client.get("/face/clips").json() == {"clips": ["office.mp4", "two_people_mixkit.mp4"]}
+    assert client.post("/face/start", json={"source": "leave_return.mp4"}).status_code == 404
+    assert client.post("/face/start", json={"source": "office.mp4"}).status_code == 200
+    session.stop()
