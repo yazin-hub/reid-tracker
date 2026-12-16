@@ -41,7 +41,7 @@ Checks (dev tools: `pip install -r requirements-dev.txt`):
 .venv/bin/python -m pytest                           # all tests, incl. real-clip tests (~2 min, need clips + models)
 .venv/bin/python -m pytest -m "not integration"      # fast tests only (what GitHub CI runs)
 .venv/bin/ruff check .
-.venv/bin/mypy tracker.py test_tracker.py select_target.py test_select_target.py embedder.py test_embedder.py baseline_eigenfaces.py test_baseline_eigenfaces.py gallery.py test_gallery.py state.py verifier.py pipeline.py test_state.py test_verifier.py test_pipeline.py test_pipeline_real.py render.py test_render.py
+.venv/bin/mypy tracker.py tests/test_tracker.py select_target.py tests/test_select_target.py embedder.py tests/test_embedder.py baseline_eigenfaces.py tests/test_baseline_eigenfaces.py gallery.py tests/test_gallery.py state.py verifier.py pipeline.py tests/test_state.py tests/test_verifier.py tests/test_pipeline.py tests/test_pipeline_real.py render.py tests/test_render.py
 ```
 
 Press `q` in the video window to quit.
@@ -56,7 +56,7 @@ Data: [DUT Anti-UAV](https://github.com/wangdongdut/DUT-Anti-UAV) (Apache-2.0; Z
 ```
 .venv/bin/python convert_voc.py      # D2: VOC XML -> YOLO labels in ~/Desktop/omokai/drone/data/dut-yolo (+ data.yaml)
 .venv/bin/python dataset_report.py   # D2b: whole-dataset report -> ~/Desktop/omokai/drone/experiments/dut-report
-.venv/bin/python -m pytest test_convert_voc.py test_dataset_report.py
+.venv/bin/python -m pytest tests/test_convert_voc.py tests/test_dataset_report.py
 ```
 
 - **D1 (data check):** one class `UAV`; drones are tiny (median 31 px on mostly 1920x1080,
@@ -317,7 +317,7 @@ data / train / eval job files.
   ~470 ms, so the timeline only scores the target; `--every N` skips frames; the window fits the
   screen; clicks within 30 px of a small face count; SPACE freeze (module 4) is wired in.
   Checks: 95 tests: fake-number unit tests (state 18, verifier 9, pipeline 6, +1 gallery purge;
-  state and verifier 100% covered) and 5 **real** tests (`test_pipeline_real.py`: full pipeline on
+  state and verifier 100% covered) and 5 **real** tests (`tests/test_pipeline_real.py`: full pipeline on
   real clips, marked `integration`, skipped on CI because face clips and models are never put
   in git; run locally before merging). pipeline.py 73% (window/keys hand-tested).
   **Not tested: two people crossing on real video (RISKY → SUSPECT → re-lock), two_people
