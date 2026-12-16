@@ -65,7 +65,8 @@ def summary(rows: list[Row], fps: float, clicks: list[Row] | None = None) -> dic
     covered: dict[str, int] = {}
     for b in blocks:
         covered[b["state"]] = covered.get(b["state"], 0) + b["end"] - b["start"]
-    share = {state: round(100 * n / pages, 1) for state, n in covered.items()}
+    counted = pages - page(rows[0])  # pages before the first CSV row were never looked at
+    share = {state: round(100 * n / counted, 1) for state, n in covered.items()}
     lost = [b["end"] - b["start"] for b in blocks if b["state"] == "LOST"]
     return {
         "pages": pages,
