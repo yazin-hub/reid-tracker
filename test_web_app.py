@@ -111,9 +111,9 @@ def test_show_in_finder_uses_macos_open(monkeypatch):
     import web_app as wa
 
     calls = []
-    monkeypatch.setattr(wa.subprocess, "run", lambda args, check: calls.append(args))
+    monkeypatch.setattr(wa.subprocess, "run", lambda args, check: calls.append((args, check)))
     wa.show_in_finder(wa.Path("/some/folder"))
-    assert calls == [["open", "/some/folder"]]
+    assert calls == [(["open", "/some/folder"], True)]  # check=True: a failure is reported
 
 
 def test_report_page_loads_and_reads_the_report_data():
@@ -189,3 +189,4 @@ def test_report_and_results_use_the_shared_hud_style():
         html = client.get(url).text
         assert "/static/hud.css" in html
         assert 'class="hud-header"' in html
+

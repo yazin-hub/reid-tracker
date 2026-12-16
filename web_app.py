@@ -43,7 +43,7 @@ def run_drone(source: web_drone.Source, link: drone_window.LiveLink,
 
 def show_in_finder(folder: Path) -> None:
     """macOS `open`: shows the folder in Finder (a fixed command, no shell)."""
-    subprocess.run(["open", str(folder)], check=False)
+    subprocess.run(["open", str(folder)], check=True)  # a failure reaches the page
 
 
 drone_session = web_drone.DroneSession(run_drone)
@@ -92,3 +92,4 @@ def drone_results_page() -> str:
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
