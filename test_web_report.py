@@ -170,3 +170,12 @@ def test_old_runs_without_clicks_csv_still_work(tmp_path):
     header = "frame,state,target_id,tracks,confirmed,frames_lost\n"
     (tmp_path / "frames.csv").write_text(header + "0,LOCKED,0,1,1,0\n")
     assert web_report.build(tmp_path, "tracked.mp4")["summary"]["clicks"] == 0
+
+
+# --- the live event feed (W2c): same story, one row at a time ----------------------
+
+
+def test_event_feed_tells_the_same_story_as_the_report():
+    feed = web_report.EventFeed(fps=10.0)
+    live = [e for r in ROWS for e in feed.add(r)]
+    assert live == web_report.events(ROWS, fps=10.0)

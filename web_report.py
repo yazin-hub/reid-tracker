@@ -131,22 +131,38 @@ def event_text(r: Row, before: Row | None, lost_since: int | None, fps: float,
     return None
 
 
+class EventFeed:
+    """Rows in one at a time -> events out. Used for the report AND live on the web page,
+    so both tell the same story. Remembers the row before and when the loss started."""
+
+    def __init__(self, fps: float, clicks: list[Row] | None = None) -> None:
+        self.fps = fps
+        self.clicks = clicks or []
+        self._before: Row | None = None
+        self._lost_since: int | None = None
+
+    def add(self, r: Row) -> list[dict[str, Any]]:
+        before = self._before
+        text = event_text(r, before, self._lost_since, self.fps, self.clicks)
+        if r["state"] == "LOST" and (before is None or before["state"] != "LOST"):
+            self._lost_since = page(r)
+        elif r["state"] != "LOST":
+            self._lost_since = None
+        self._before = r
+        if text is None:
+            return []
+        return [{"time": clock(page(r), self.fps), "page": page(r),
+                 "state": r["state"], "text": text}]
+
+
 def events(rows: list[Row], fps: float, clicks: list[Row] | None = None) -> list[dict[str, Any]]:
     """State changes and clicks, in page order (a click before what it caused)."""
     clicks = clicks or []
     out = [{"time": clock(page(c), fps), "page": page(c), "state": "CLICK",
             "text": click_text(c)} for c in clicks]
-    before, lost_since = None, None
+    feed = EventFeed(fps, clicks)
     for r in rows:
-        text = event_text(r, before, lost_since, fps, clicks)
-        if text is not None:
-            out.append({"time": clock(page(r), fps), "page": page(r),
-                        "state": r["state"], "text": text})
-        if r["state"] == "LOST" and (before is None or before["state"] != "LOST"):
-            lost_since = page(r)
-        elif r["state"] != "LOST":
-            lost_since = None
-        before = r
+        out += feed.add(r)
     return sorted(out, key=lambda e: (e["page"], e["state"] != "CLICK"))
 
 

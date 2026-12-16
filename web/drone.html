@@ -57,6 +57,13 @@
   .files { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
   .files a { font-size: 13px; }
   .files .what { color: #8C97A8; font-size: 12px; }
+  #map { width: 100%; height: auto; display: block; max-height: 340px; }
+  .legend { display: flex; gap: 16px; margin-top: 10px; font-size: 13px; color: #C9D1DC; }
+  .legend span { display: flex; align-items: center; gap: 6px; }
+  .ldot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  #events { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: #C9D1DC;
+            max-height: 220px; overflow-y: auto; }
+  #events .t { color: #8C97A8; margin-right: 8px; }
   .error { display: none; margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: #3A1416;
            color: #FFB4AE; font-size: 13px; }
 </style>
@@ -108,10 +115,30 @@
     <div class="card">
       <div class="label">STATUS</div>
       <div class="grid">
-        <div><div class="k">Run</div><div class="v mono" id="runState">STOPPED</div></div>
-        <div><div class="k">Picture</div><div class="v mono" id="picSize">–</div></div>
+        <div><div class="k">State</div><div class="v mono" id="trackState">–</div></div>
+        <div><div class="k">Speed</div><div class="v mono" id="speed">–</div></div>
+        <div><div class="k">Drones seen</div><div class="v mono" id="dronesSeen">–</div></div>
+        <div><div class="k">Lost pages</div><div class="v mono" id="lostPages">–</div></div>
       </div>
-      <div class="note">Target state and speed are shown on the video itself.</div>
+      <div class="note">Run: <span class="mono" id="runState">STOPPED</span> · picture
+        <span class="mono" id="picSize">–</span> · speed = pictures reaching this page per second</div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px">
+        <div class="label" style="margin:0">MAP</div>
+        <div class="note" style="margin:0">where drones are in the picture</div>
+      </div>
+      <svg id="map" viewBox="0 0 320 180" role="img" aria-label="Map of drones in the picture"></svg>
+      <div class="legend">
+        <span><span class="ldot" style="background:#FF453A"></span>target</span>
+        <span><span class="ldot" style="background:#FFD60A"></span>other drone</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="label">EVENTS</div>
+      <div id="events" class="mono"><div class="note">Nothing yet.</div></div>
     </div>
 
     <div class="card" id="lastRun" style="display:none">
@@ -260,6 +287,61 @@ async function stop() {
   refresh();
 }
 
+const STATE_COLOR = { "LOCKED": "#FF453A", "RE-ACQUIRED": "#FF9F0A", "LOST": "#8C97A8",
+                      "CONFIRMING": "#4DA3FF", "SEARCHING": "#C9D1DC" };
+const SVG = "http://www.w3.org/2000/svg";
+
+function svg(tag, attrs) {
+  const e = document.createElementNS(SVG, tag);
+  Object.entries(attrs).forEach(([k, v]) => e.setAttribute(k, v));
+  return e;
+}
+
+function drawMap(live, size) {
+  const w = 320, h = size ? Math.round(320 * size[1] / size[0]) : 180;
+  const map = $("map");
+  map.setAttribute("viewBox", `0 0 ${w} ${h}`);
+  const parts = [svg("rect", { x: 1, y: 1, width: w - 2, height: h - 2, rx: 8, fill: "#0E1218", stroke: "#232B38" }),
+    svg("path", { d: `M${w / 3} 1v${h - 2}M${2 * w / 3} 1v${h - 2}M1 ${h / 3}h${w - 2}M1 ${2 * h / 3}h${w - 2}`, stroke: "#1B222D" })];
+  if (live) {
+    if (live.trail.length > 1) {
+      parts.push(svg("polyline", { points: live.trail.map(([x, y]) => `${x * w},${y * h}`).join(" "),
+        fill: "none", stroke: "#FF453A", "stroke-width": 2, opacity: 0.5 }));
+    }
+    live.boxes.forEach((b) => {
+      const cx = b.x * w, cy = b.y * h;
+      if (b.target) parts.push(svg("circle", { cx, cy, r: 14, fill: "none", stroke: "#FF453A", opacity: 0.4 }));
+      parts.push(svg("circle", { cx, cy, r: b.target ? 7 : 6, fill: b.target ? "#FF453A" : "#FFD60A" }));
+    });
+  }
+  map.replaceChildren(...parts);
+}
+
+function showEvents(list) {
+  if (!list.length) { $("events").replaceChildren(Object.assign(document.createElement("div"), { className: "note", textContent: "Nothing yet." })); return; }
+  $("events").replaceChildren(...list.slice().reverse().map((e) => {
+    const row = document.createElement("div");
+    const t = document.createElement("span"); t.className = "t"; t.textContent = e.time;
+    const txt = document.createElement("span"); txt.textContent = e.text;
+    txt.style.color = STATE_COLOR[e.state] || "#C9D1DC";
+    row.append(t, txt);
+    return row;
+  }));
+}
+
+let shownEvents = "";
+function showLive(s) {
+  const live = s.live;
+  $("trackState").textContent = live ? live.state : "–";
+  $("trackState").style.color = live ? (STATE_COLOR[live.state] || "#E6EAF0") : "#E6EAF0";
+  $("speed").textContent = live && s.running && !s.paused ? live.loop_fps.toFixed(1) + " FPS" : "–";
+  $("dronesSeen").textContent = live ? live.drones : "–";
+  $("lostPages").textContent = live ? live.frames_lost + " / " + live.max_lost : "–";
+  drawMap(live, s.frame_size);
+  const key = s.events.map((e) => e.page + e.text).join("|");
+  if (key !== shownEvents) { shownEvents = key; showEvents(s.events); }
+}
+
 async function refresh() {
   let s;
   try { s = await (await fetch("/drone/state")).json(); } catch { return; }
@@ -277,6 +359,7 @@ async function refresh() {
   OPTIONS.forEach((k) => { $("opt-" + k).disabled = s.running; });
   if (s.error) showError("The tracker stopped: " + s.error);
   showLastRun(s.last_run);
+  showLive(s);
 }
 
 $("startBtn").addEventListener("click", start);
@@ -289,7 +372,7 @@ document.addEventListener("keydown", (e) => {
   if (e.code === "Space" && e.target.tagName !== "INPUT") { e.preventDefault(); togglePause(); }
 });
 loadClips().then(refresh);
-setInterval(refresh, 500);
+setInterval(refresh, 250);
 </script>
 </body>
 </html>

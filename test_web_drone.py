@@ -300,3 +300,51 @@ def test_report_data_of_the_last_run(tmp_path, clips_dir):
     assert data["source"] == "a.mp4"
     [event] = data["events"]             # one SEARCHING row
     assert "no drone" in event["text"].lower()
+
+
+# --- live panels (W2c) --------------------------------------------------------------
+
+
+def status(page, state, target=None):
+    return {"page": page, "seconds": page / 10, "state": state, "target_id": target,
+            "frames_lost": 0, "max_lost": 60, "drones": 1, "boxes": [], "trail": []}
+
+
+def story_worker(video, link, options):
+    """CONFIRMING -> LOCKED -> LOST, then waits (like a real run)."""
+    for page, state, target in [(0, "CONFIRMING", None), (1, "LOCKED", 0), (2, "LOST", 0)]:
+        link.publish(FRAME, ("info",), status(page, state, target))
+        time.sleep(0.02)
+    while not link.stopped:
+        time.sleep(0.005)
+
+
+def test_state_has_the_live_status_events_and_loop_speed(clips_dir):
+    client, session = make_client(story_worker, clips_dir)
+    client.post("/drone/start", json={"source": "a.mp4"})
+    assert wait_until(lambda: client.get("/drone/state").json()["live"]["page"] == 2)
+    data = client.get("/drone/state").json()
+    assert data["live"]["state"] == "LOST"
+    assert data["live"]["loop_fps"] > 0
+    texts = [e["text"] for e in data["events"]]
+    assert "Locked on drone #0" in texts
+    assert any("Lost the target" in t for t in texts)
+    session.stop()
+
+
+def test_a_new_start_clears_the_old_live_panels(clips_dir):
+    client, session = make_client(story_worker, clips_dir)
+    client.post("/drone/start", json={"source": "a.mp4"})
+    assert wait_until(lambda: client.get("/drone/state").json()["events"])
+    client.post("/drone/stop")
+    session._worker = idle_worker
+    client.post("/drone/start", json={"source": "a.mp4"})
+    data = client.get("/drone/state").json()
+    assert data["events"] == []
+    assert data["live"] is None
+    session.stop()
+
+
+def test_loop_fps_is_pictures_per_second_over_the_last_ones():
+    assert web_drone.loop_fps([0.0, 0.1, 0.2, 0.3]) == pytest.approx(10.0)
+    assert web_drone.loop_fps([5.0]) == 0.0

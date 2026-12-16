@@ -123,6 +123,31 @@ def next_tracked_frames(previous: int, has_target: bool, new_lock: bool, step: i
     return 1 if new_lock else previous + step
 
 
+def live_status(
+    page: int, video_fps: float, state: drone_track.State, memory: drone_track.TargetMemory,
+    tracks: list[tracker.Track], confirmed: set[int], trail: tuple[drone_track.Point, ...],
+    max_lost: int, size: tuple[int, int],
+) -> dict:
+    """What the web page's Status and Map panels show for one page (map = 0..1 fractions)."""
+    width, height = size
+
+    def frac(x: float, y: float) -> list[float]:
+        return [round(x / width, 3), round(y / height, 3)]
+
+    boxes = []
+    for t in tracks:
+        if t.track_id in confirmed:
+            x, y = frac((t.x1 + t.x2) / 2, (t.y1 + t.y2) / 2)
+            boxes.append({"id": t.track_id, "x": x, "y": y,
+                          "target": t.track_id == memory.target_id})
+    return {
+        "page": page, "seconds": round(page / video_fps, 1), "video_fps": video_fps,
+        "state": state.value, "target_id": memory.target_id,
+        "frames_lost": memory.frames_lost, "max_lost": max_lost,
+        "drones": len(boxes), "boxes": boxes, "trail": [frac(*p) for p in trail],
+    }
+
+
 def use_realtime(realtime: bool, video: Path) -> bool:
     """Skipping only makes sense for files: a camera already gives the newest picture."""
     return realtime and not str(video).isdigit()
@@ -421,7 +446,10 @@ def run(
             if anchor is None:
                 anchor = (page, clock())  # after the first page: model warm-up is not "late"
             if link is not None:
-                link.publish(drawn, (page, tracks, set(tracking.confirmed)))
+                status = live_status(page, fps_in, state, tracking.memory, tracks,
+                                     set(tracking.confirmed), trail, lost.max_lost_frames,
+                                     (frame.shape[1], frame.shape[0]))
+                link.publish(drawn, (page, tracks, set(tracking.confirmed)), status)
                 was_paused = link.paused
                 if not link.wait_for_go():
                     break

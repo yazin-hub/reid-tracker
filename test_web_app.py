@@ -123,3 +123,10 @@ def test_report_page_loads_and_reads_the_report_data():
 
 def test_last_run_card_links_to_the_report():
     assert 'href="/drone/report"' in client.get("/drone").text
+
+
+def test_drone_page_has_the_live_panels():
+    html = client.get("/drone").text
+    for part in ('id="trackState"', 'id="speed"', 'id="dronesSeen"', 'id="lostPages"',
+                 'id="map"', 'id="events"'):
+        assert part in html, part
