@@ -182,3 +182,10 @@ def test_live_page_shows_clip_previews():
 def test_live_page_reconnects_to_a_running_video_after_reload():
     html = client.get("/drone").text
     assert "if (s.running && $(\"stream\").style.display !== \"block\") showStream();" in html
+
+
+def test_report_and_results_use_the_shared_hud_style():
+    for url in ("/drone/report", "/drone/results"):
+        html = client.get(url).text
+        assert "/static/hud.css" in html
+        assert 'class="hud-header"' in html
