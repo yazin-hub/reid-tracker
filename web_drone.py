@@ -3,8 +3,9 @@
 WHAT IT DOES
     DroneSession runs ONE drone video loop at a time in a worker thread (same idea as
     drone_live.run_live, but the "window" is the browser). The browser:
-      GET  /drone/clips   which test videos it may pick
-      POST /drone/start   {"source": "multi-drones.mp4"} or {"source": "camera:0"}
+      GET  /drone/clips   which test videos (and uploaded videos) it may pick
+      POST /drone/start   {"source": "multi-drones.mp4"}, {"source": "camera:0"}
+                          or {"source": "upload:<name>"} (a video dropped on the page)
       GET  /drone/stream  the drawn pictures as MJPEG (an <img> tag shows it live)
       POST /drone/click   {"x": 0.5, "y": 0.5} = where on the picture, as fractions
       POST /drone/pause   toggles pause;  POST /drone/stop;  GET /drone/state
@@ -41,6 +42,7 @@ import web_report
 
 VIDEO_TYPES = {".mp4", ".mov", ".avi", ".mkv", ".m4v"}
 CAMERAS = {"camera:0": 0}  # only the built-in webcam
+UPLOAD_PREFIX = "upload:"  # sources from the uploads folder (web_upload.py)
 JPEG_QUALITY = 80
 STREAM_WAIT_S = 0.5   # how long the stream waits for a new picture before re-checking
 STOP_WAIT_S = 10.0    # how long Stop waits for the worker to save its video + CSVs
@@ -226,10 +228,15 @@ def list_clips(folder: Path) -> list[str]:
                   if p.is_file() and p.suffix.lower() in VIDEO_TYPES)
 
 
-def resolve_source(name: str, clips_dir: Path) -> Source | None:
-    """camera:0 or a clip name from the list (never a path: nothing outside the folder)."""
+def resolve_source(name: str, clips_dir: Path, uploads_dir: Path | None = None) -> Source | None:
+    """camera:0, a clip name, or upload:<name> (only names from the lists, never a path)."""
     if name in CAMERAS:
         return CAMERAS[name]
+    if name.startswith(UPLOAD_PREFIX):
+        upload = name.removeprefix(UPLOAD_PREFIX)
+        if uploads_dir is None or upload not in list_clips(uploads_dir):
+            return None
+        return uploads_dir / upload
     return clips_dir / name if name in list_clips(clips_dir) else None
 
 
@@ -249,8 +256,10 @@ def mjpeg(link: WebLink, running: Callable[[], bool]) -> Iterator[bytes]:
 
 
 def make_router(session: DroneSession, clips_dir: Path,
-                opener: Callable[[Path], Any] | None = None) -> APIRouter:
-    """opener: shows a folder to the user (Finder on a Mac); None = not available."""
+                opener: Callable[[Path], Any] | None = None,
+                uploads_dir: Path | None = None) -> APIRouter:
+    """opener: shows a folder to the user (Finder on a Mac); None = not available.
+    uploads_dir: videos dropped on the page (web_upload.py); None = no uploads."""
     router = APIRouter(prefix="/drone")
 
     def running_link() -> WebLink:
@@ -260,11 +269,12 @@ def make_router(session: DroneSession, clips_dir: Path,
 
     @router.get("/clips")
     def clips() -> dict[str, list[str]]:
-        return {"clips": list_clips(clips_dir)}
+        uploads = list_clips(uploads_dir) if uploads_dir is not None else []
+        return {"clips": list_clips(clips_dir), "uploads": uploads}
 
     @router.post("/start")
     def start(body: StartBody) -> dict[str, str]:
-        source = resolve_source(body.source, clips_dir)
+        source = resolve_source(body.source, clips_dir, uploads_dir)
         if source is None:
             raise HTTPException(404, f"unknown source {body.source!r}")
         try:

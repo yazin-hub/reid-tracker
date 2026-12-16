@@ -69,7 +69,7 @@ def idle(clips_dir):
 
 def test_clips_lists_only_video_files(idle):
     client, _ = idle
-    assert client.get("/drone/clips").json() == {"clips": ["a.mp4", "b.mov"]}
+    assert client.get("/drone/clips").json() == {"clips": ["a.mp4", "b.mov"], "uploads": []}
 
 
 def test_start_unknown_clip_is_404(idle):
