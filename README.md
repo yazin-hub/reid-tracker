@@ -25,7 +25,7 @@ and re-enter the frame. Built in small modules, one at a time.
 Web app (drone part; `pip install -r requirements-web.txt`), only on this computer:
 
 ```
-.venv/bin/uvicorn web_app:app                        # then open http://127.0.0.1:8000
+.venv/bin/python web_app.py                          # then open http://127.0.0.1:8000
 ```
 
 Pages: Home, Drone Live (stream, click to lock, pause, drag-and-drop upload), Run report,

@@ -1,13 +1,16 @@
 """Web app: FastAPI page for the drone (and later face) tracker.
 
-Run:  .venv/bin/uvicorn web_app:app      then open http://127.0.0.1:8000
+Run:  .venv/bin/python web_app.py        then open http://127.0.0.1:8000
+      (`uvicorn web_app:app` also works, but Ctrl+C then waits for open video streams)
 Only for this Mac (127.0.0.1): it can open the camera and local videos.
 """
+import argparse
 import subprocess
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import uvicorn
 import yaml
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
@@ -25,6 +28,9 @@ WEB_DIR = Path(__file__).parent / "web"
 CLIPS_DIR = Path.home() / "Desktop/omokai/drone/own-test-clips"  # test videos, never in git
 RESULTS_FILE = Path.home() / "Desktop/omokai/drone/final/web-results.json"  # results: never in git
 UPLOADS_DIR = Path.home() / "Desktop/omokai/drone/uploads"  # dropped videos, outside the repo
+HOST = "127.0.0.1"   # this Mac only (it can open the camera and local videos)
+PORT = 8000
+SHUTDOWN_S = 3       # Ctrl+C: open video streams get 3 s, then are closed so the run can save
 DEMO_VIDEOS_DIR = Path.home() / "Desktop/omokai/drone-demo-fixes-one"  # before/after videos
 
 
@@ -93,3 +99,15 @@ def drone_results_page() -> str:
 def health() -> dict[str, str]:
     return {"status": "ok"}
 
+
+def main(argv: list[str] | None = None) -> None:
+    """Start the server. Without the time limit, Ctrl+C waits for every open video stream
+    (the stream lasts as long as the run), and a second Ctrl+C would lose the run's CSVs."""
+    parser = argparse.ArgumentParser(description="Live tracker web app (this Mac only).")
+    parser.add_argument("--port", type=int, default=PORT)
+    args = parser.parse_args(argv)
+    uvicorn.run(app, host=HOST, port=args.port, timeout_graceful_shutdown=SHUTDOWN_S)
+
+
+if __name__ == "__main__":
+    main()
