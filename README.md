@@ -22,6 +22,15 @@ and re-enter the frame. Built in small modules, one at a time.
 .venv/bin/python gallery.py --source clips/leave_return.mp4 --no-window --accept-all  # experiment: store every frame
 ```
 
+Web app (drone part; `pip install -r requirements-web.txt`), only on this computer:
+
+```
+.venv/bin/uvicorn web_app:app                        # then open http://127.0.0.1:8000
+```
+
+Pages: Home, Drone Live (stream, click to lock, pause, drag-and-drop upload), Run report,
+Results. Test clips, uploads and the results file (`web-results.json`) live outside the repo.
+
 Checks (dev tools: `pip install -r requirements-dev.txt`):
 
 ```
@@ -266,3 +275,14 @@ data / train / eval job files.
   frames in between); unconfirmed boxes still never count (ByteTrack can give our own drone a 2nd
   ID). Replay on 17 saved runs: 0 frames changed, a guard for a rare case. The bird returning with
   a new, unconfirmed ID stays a known limitation.
+- **Web app (2026-12-16):** one FastAPI app with plain HTML/CSS/JS pages (no React, no build
+  step), because the tracker is Python and the page only needs a live picture, clicks and a few
+  numbers. The video loop runs in one worker thread and talks to the browser through the same
+  lock-protected mailbox as the OpenCV window (MJPEG stream out, clicks in as 0..1 fractions, so
+  a click lands on the same spot at any page size). Files are reached only by names from fixed
+  lists, never by paths. Uploads: video types only, 500 MB cap, OpenCV must read a picture,
+  each upload has its own temp file and is placed with `os.link` so nothing is overwritten.
+  A code review found that any website open in the same browser could send Stop/upload to
+  127.0.0.1 and DNS rebinding could read the webcam stream: the app now accepts only the
+  127.0.0.1/localhost host name and refuses state-changing requests from other origins.
+  Results shown on the page are read from a file outside git, never typed into the HTML.
