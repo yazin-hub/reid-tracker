@@ -114,3 +114,59 @@ def test_report_reads_the_run_folder(tmp_path):
 
 def test_report_without_frames_csv_is_none(tmp_path):
     assert web_report.build(tmp_path, "tracked.mp4") is None
+
+
+# --- clicks (clicks.csv) ---------------------------------------------------------
+
+
+def click(frame, aimed=""):
+    return {"frame": str(frame), "x": "1.0", "y": "2.0", "aimed_id": str(aimed)}
+
+
+def test_a_click_is_an_event():
+    rows = [row(0, "LOCKED", 0), row(9, "LOCKED", 0)]
+    events = web_report.events(rows, fps=10.0, clicks=[click(5, 3)])
+    assert [e["time"] for e in events] == ["0:00.0", "0:00.5"]
+    assert "you clicked on drone #3" in events[1]["text"].lower()
+    assert events[1]["state"] == "CLICK"
+
+
+def test_a_click_on_empty_sky_says_nothing_changed():
+    events = web_report.events([row(0, "LOCKED", 0)], fps=10.0, clicks=[click(0)])
+    assert events[0]["state"] == "CLICK"   # a click is listed before what it caused
+    assert "empty sky" in events[0]["text"].lower()
+
+
+def test_a_number_change_right_after_a_click_is_called_your_click():
+    rows = [row(0, "LOCKED", 0), row(6, "LOCKED", 3)]
+    events = web_report.events(rows, fps=10.0, clicks=[click(5, 3)])
+    change = events[-1]["text"]
+    assert "now following drone #3 (your click)" in change.lower()
+    assert "check the video" not in change
+
+
+def test_a_number_change_long_after_a_click_is_not_called_your_click():
+    rows = [row(0, "LOCKED", 0), row(60, "LOCKED", 3)]
+    events = web_report.events(rows, fps=10.0, clicks=[click(5, 3)])
+    assert "check the video" in events[-1]["text"]
+
+
+def test_a_first_lock_right_after_a_click_is_called_your_click():
+    rows = [row(0, "SEARCHING"), row(4, "LOCKED", 2)]
+    events = web_report.events(rows, fps=10.0, clicks=[click(3, 2)])
+    assert "locked on drone #2 (your click)" in events[-1]["text"].lower()
+
+
+def test_summary_counts_clicks_and_build_reads_clicks_csv(tmp_path):
+    header = "frame,state,target_id,tracks,confirmed,frames_lost\n"
+    (tmp_path / "frames.csv").write_text(header + "0,LOCKED,0,1,1,0\n5,LOCKED,3,1,1,0\n")
+    (tmp_path / "clicks.csv").write_text("frame,x,y,aimed_id\n4,1.0,2.0,3\n")
+    report = web_report.build(tmp_path, "tracked.mp4")
+    assert report["summary"]["clicks"] == 1
+    assert any("(your click)" in e["text"] for e in report["events"])
+
+
+def test_old_runs_without_clicks_csv_still_work(tmp_path):
+    header = "frame,state,target_id,tracks,confirmed,frames_lost\n"
+    (tmp_path / "frames.csv").write_text(header + "0,LOCKED,0,1,1,0\n")
+    assert web_report.build(tmp_path, "tracked.mp4")["summary"]["clicks"] == 0

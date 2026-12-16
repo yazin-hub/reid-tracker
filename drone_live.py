@@ -25,6 +25,8 @@ OUTPUTS (outside git, results never go on GitHub)
                       (tracked-crosshair.mp4 when --crosshair is on)
         frames.csv    frame, state, target_id, tracks, confirmed, frames_lost
         boxes.csv     one row per box: frame, track_id, x1..y2, conf, confirmed, is_target
+        clicks.csv    one row per click: frame (the page on screen), x, y, aimed_id
+                      (blank = empty sky)
     With --weights the files go in a sub-folder named after the weights file.
 
 WHAT TO CHECK IF IT BREAKS
@@ -64,6 +66,7 @@ CAMERA_STALE_FRAMES = 5  # old frames a camera keeps waiting while we are paused
 DRONE_CLASS = 0      # the fine-tuned model has one class: drone
 CSV_FIELDS = ["frame", "state", "target_id", "tracks", "confirmed", "frames_lost"]
 BOX_FIELDS = ["frame", "track_id", "x1", "y1", "x2", "y2", "conf", "confirmed", "is_target"]
+CLICK_FIELDS = ["frame", "x", "y", "aimed_id"]
 
 
 clock = time.monotonic  # real-time switch: replaced by a fake clock in the tests
@@ -266,11 +269,19 @@ def recent_fps(times: list[float], last: int = FPS_FRAMES) -> float:
     return 1 / middle if middle > 0 else 0.0
 
 
-def write_csvs(out_dir: Path, rows: list, boxes: list) -> None:
-    with open(out_dir / "frames.csv", "w", newline="") as f:
-        csv.writer(f).writerows([CSV_FIELDS, *rows])
-    with open(out_dir / "boxes.csv", "w", newline="") as f:
-        csv.writer(f).writerows([BOX_FIELDS, *boxes])
+def click_row(
+    page: int, click: tuple[float, float], aimed: drone_track.PendingClick | None
+) -> list:
+    """One clicks.csv row: where the user clicked and which drone was under it ("" = sky)."""
+    return [page, float(click[0]), float(click[1]), "" if aimed is None else aimed.track_id]
+
+
+def write_csvs(out_dir: Path, rows: list, boxes: list, clicks: list | None = None) -> None:
+    """clicks.csv is always written (maybe empty), so one from an older run never stays."""
+    for name, fields, data in (("frames.csv", CSV_FIELDS, rows), ("boxes.csv", BOX_FIELDS, boxes),
+                               ("clicks.csv", CLICK_FIELDS, clicks or [])):
+        with open(out_dir / name, "w", newline="") as f:
+            csv.writer(f).writerows([fields, *data])
 
 
 def drop_stale_frames(cap: cv2.VideoCapture, video: Path, was_paused: bool) -> None:
@@ -332,7 +343,7 @@ def run(
     video_name = "tracked-crosshair.mp4" if style.crosshair else "tracked.mp4"
     tracking = drone_track.Tracking()
     trail: tuple[drone_track.Point, ...] = ()
-    writer, rows, boxes, times = None, [], [], []
+    writer, rows, boxes, times, clicks = None, [], [], [], []
     frame_idx, tracked_frames, hold_left = 0, 0, 0
     realtime = use_realtime(realtime, video)
     page = -1  # the real video page number of the frame being worked on
@@ -355,6 +366,7 @@ def run(
             if link is not None and click is not None:  # judged on the picture the user SAW (not the next one)
                 seen_idx, shown, shown_confirmed = link.clicked_on() or (0, [], set())
                 pending = drone_track.aim_click(shown, click, confirm.click_margin, click_hold)
+                clicks.append(click_row(seen_idx, click, pending))  # the page on screen
                 print(click_report(seen_idx, click, shown, shown_confirmed,
                                    tracking.memory.target_id,
                                    None if pending is None else pending.track_id), flush=True)
@@ -421,7 +433,7 @@ def run(
         if writer is not None:
             writer.release()
         if rows:  # in `finally`: a crash or Ctrl-C keeps what was tracked so far
-            write_csvs(out_dir, rows, boxes)
+            write_csvs(out_dir, rows, boxes, clicks)
 
     fps = recent_fps(times, len(times))  # the whole run, for the report
     print(f"{frame_idx} frames, {fps:.1f} FPS on this Mac -> {out_dir}")

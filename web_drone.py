@@ -44,7 +44,7 @@ STREAM_WAIT_S = 0.5   # how long the stream waits for a new picture before re-ch
 STOP_WAIT_S = 10.0    # how long Stop waits for the worker to save its video + CSVs
 BOUNDARY = "frame"
 # the only files the page may open, and only from the last run's folder
-RESULT_FILES = ("tracked.mp4", "tracked-crosshair.mp4", "frames.csv", "boxes.csv")
+RESULT_FILES = ("tracked.mp4", "tracked-crosshair.mp4", "frames.csv", "boxes.csv", "clicks.csv")
 
 Source = int | Path
 

@@ -1,6 +1,8 @@
 """web_report.py - turn one run's frames.csv into a report a person can read.
 
 WHAT IT DOES
+    clicks.csv (if there) lists the user's clicks: they become events, and a number
+    change just after a click is called "your click" instead of a guess.
     frames.csv has one row per page the tracker LOOKED AT (with Real time on, pages are
     skipped: a row covers its page up to the next row's page). From it:
       timeline  coloured blocks: which state, from which page to which page
@@ -23,6 +25,8 @@ Row = dict[str, str]
 FOLLOWED = ("LOCKED", "RE-ACQUIRED")  # states where the target is being followed
 DEFAULT_FPS = 30.0
 CONFIRM_TEXT = "Drone seen: checking it is real (must show in 3 of 5 pages)"
+CLICK_WINDOW = 15  # pages after a click in which a new target counts as "your click"
+                   # (drone_live keeps a click alive for click_hold_frames = 10 + slack)
 
 
 def page(r: Row) -> int:
@@ -50,11 +54,12 @@ def timeline(rows: list[Row], last_page: int) -> list[dict[str, Any]]:
     return blocks
 
 
-def summary(rows: list[Row], fps: float) -> dict[str, Any]:
+def summary(rows: list[Row], fps: float, clicks: list[Row] | None = None) -> dict[str, Any]:
     if not rows:
         return {"pages": 0, "seconds": 0.0, "pages_looked_at": 0, "share": {},
                 "followed_share": 0.0, "times_lost": 0, "times_found_again": 0,
-                "longest_lost_s": 0.0, "target_numbers": [], "end_state": None}
+                "longest_lost_s": 0.0, "target_numbers": [], "end_state": None,
+                "clicks": len(clicks or [])}
     pages = page(rows[-1]) + 1
     blocks = timeline(rows, pages - 1)
     covered: dict[str, int] = {}
@@ -73,6 +78,7 @@ def summary(rows: list[Row], fps: float) -> dict[str, Any]:
         "longest_lost_s": round(max(lost, default=0) / fps, 1),
         "target_numbers": sorted({t for r in rows if (t := target(r)) is not None}),
         "end_state": rows[-1]["state"],
+        "clicks": len(clicks or []),
     }
 
 
@@ -86,14 +92,29 @@ def found_again_text(r: Row, before: Row, lost_since: int | None, fps: float) ->
     return text
 
 
-def event_text(r: Row, before: Row | None, lost_since: int | None, fps: float) -> str | None:
+def after_click(clicks: list[Row], at: int) -> bool:
+    """Was there a click on a drone in the CLICK_WINDOW pages before page `at`?"""
+    return any(c.get("aimed_id") and page(c) <= at <= page(c) + CLICK_WINDOW for c in clicks)
+
+
+def click_text(c: Row) -> str:
+    if c.get("aimed_id"):
+        return f"You clicked on drone #{c['aimed_id']}"
+    return "You clicked on empty sky: nothing changed"
+
+
+def event_text(r: Row, before: Row | None, lost_since: int | None, fps: float,
+               clicks: list[Row]) -> str | None:
     """What changed on this row, in plain words (None = nothing worth telling)."""
     state, old = r["state"], None if before is None else before["state"]
+    clicked = after_click(clicks, page(r))
     if state == old:
         if state == "LOCKED" and before is not None and target(r) != target(before):
-            # a click, a renumbering or the single-drone rule: the CSV cannot tell which
+            if clicked:
+                return f"Now following drone #{target(r)} (your click)"
+            # a renumbering or the single-drone rule: the CSV cannot tell which
             return (f"Target number changed #{target(before)} → #{target(r)} "
-                    "(renumbered, a click, or another object taken; check the video)")
+                    "(renumbered, or another object taken; check the video)")
         return None
     if state == "CONFIRMING":
         return CONFIRM_TEXT
@@ -106,14 +127,18 @@ def event_text(r: Row, before: Row | None, lost_since: int | None, fps: float) -
     if state == "RE-ACQUIRED" or (state == "LOCKED" and old == "LOST"):
         return found_again_text(r, before or r, lost_since, fps)
     if state == "LOCKED" and old != "RE-ACQUIRED":
-        return f"Locked on drone #{target(r)}"
+        return f"Locked on drone #{target(r)}" + (" (your click)" if clicked else "")
     return None
 
 
-def events(rows: list[Row], fps: float) -> list[dict[str, Any]]:
-    out, before, lost_since = [], None, None
+def events(rows: list[Row], fps: float, clicks: list[Row] | None = None) -> list[dict[str, Any]]:
+    """State changes and clicks, in page order (a click before what it caused)."""
+    clicks = clicks or []
+    out = [{"time": clock(page(c), fps), "page": page(c), "state": "CLICK",
+            "text": click_text(c)} for c in clicks]
+    before, lost_since = None, None
     for r in rows:
-        text = event_text(r, before, lost_since, fps)
+        text = event_text(r, before, lost_since, fps, clicks)
         if text is not None:
             out.append({"time": clock(page(r), fps), "page": page(r),
                         "state": r["state"], "text": text})
@@ -122,7 +147,7 @@ def events(rows: list[Row], fps: float) -> list[dict[str, Any]]:
         elif r["state"] != "LOST":
             lost_since = None
         before = r
-    return out
+    return sorted(out, key=lambda e: (e["page"], e["state"] != "CLICK"))
 
 
 def times(n: int) -> str:
@@ -149,9 +174,14 @@ def build(folder: Path, video_name: str) -> dict[str, Any] | None:
     frames = folder / "frames.csv"
     if not frames.is_file():
         return None
-    with open(frames, newline="") as f:
-        rows = list(csv.DictReader(f))
+    rows = read_rows(frames)
+    clicks = read_rows(folder / "clicks.csv") if (folder / "clicks.csv").is_file() else []
     fps = video_fps(folder / video_name)
-    s = summary(rows, fps)
+    s = summary(rows, fps, clicks)
     return {"fps": fps, "video": video_name, "summary": s, "verdict": verdict(s),
-            "timeline": timeline(rows, s["pages"] - 1), "events": events(rows, fps)}
+            "timeline": timeline(rows, s["pages"] - 1), "events": events(rows, fps, clicks)}
+
+
+def read_rows(path: Path) -> list[Row]:
+    with open(path, newline="") as f:
+        return list(csv.DictReader(f))
