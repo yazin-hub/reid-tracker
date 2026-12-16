@@ -1,0 +1,4 @@
+# Web app extra (W1+): FastAPI page for drone + face. Install: .venv/bin/pip install -r requirements-web.txt
+fastapi==0.168.1
+uvicorn==0.57.0
+python-multipart==0.0.34  # needed by FastAPI for file uploads (W3)
