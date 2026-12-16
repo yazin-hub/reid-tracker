@@ -177,3 +177,8 @@ def test_home_reads_its_proof_numbers_from_the_results_file():
 
 def test_live_page_shows_clip_previews():
     assert "/drone/thumb" in client.get("/drone").text
+
+
+def test_live_page_reconnects_to_a_running_video_after_reload():
+    html = client.get("/drone").text
+    assert "if (s.running && $(\"stream\").style.display !== \"block\") showStream();" in html
