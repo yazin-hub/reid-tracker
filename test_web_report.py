@@ -189,3 +189,14 @@ def test_shares_add_up_to_100_when_the_csv_does_not_start_at_page_0():
     assert s["share"] == {"LOCKED": 35.5, "LOST": 64.5}  # 11 + 20 of the 31 pages counted
     assert sum(s["share"].values()) == 100.0
     assert s["followed_share"] == 35.5
+
+
+@pytest.mark.parametrize("csv_text", [
+    "frame,state,target_id\n0,LOCKED,1\nhalf-written",               # a row cut short
+    "frame,state,target_id\nzero,LOCKED,1\n",                          # not a number
+    "page,what\n0,LOCKED\n",                                           # wrong columns
+])
+def test_broken_frames_csv_gives_a_clear_error(tmp_path, csv_text):
+    (tmp_path / "frames.csv").write_text(csv_text)
+    with pytest.raises(web_report.ReportError, match="frames.csv"):
+        web_report.build(tmp_path, "tracked.mp4")

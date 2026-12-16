@@ -186,7 +186,14 @@ function glossary() {
 
 async function load() {
   const r = await fetch("/drone/report/data");
-  if (!r.ok) { $("nothing").style.display = "block"; return; }
+  if (!r.ok) {
+    if (r.status === 422) {  // the run's CSV is damaged: say why, keep the raw-file hint
+      const why = (await r.json().catch(() => ({}))).detail || "the run's files are damaged";
+      $("nothing").textContent = "Cannot build the report: " + why;
+    }
+    $("nothing").style.display = "block";
+    return;
+  }
   const d = await r.json();
   $("report").style.display = "flex";
   $("title").textContent = d.source === "camera:0" ? "Camera 0" : d.source;
