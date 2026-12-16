@@ -19,10 +19,15 @@ WEB_DIR = Path(__file__).parent / "web"
 CLIPS_DIR = Path.home() / "Desktop/omokai/drone/own-test-clips"  # test videos, never in git
 
 
-def run_drone(source: web_drone.Source, link: drone_window.LiveLink) -> None:
+def run_drone(source: web_drone.Source, link: drone_window.LiveLink,
+              options: web_drone.Options) -> None:
     """The real worker: the whole drone system (drone_live.run) on one video or camera."""
     cfg = yaml.safe_load(drone_live.CONFIG_PATH.read_text())["track"]
-    switches: dict[str, bool | None] = {"show_ids": None, "crosshair": None, "show_trail": None}
+    cfg = {**cfg, "magnifier": options.magnifier}
+    switches: dict[str, bool | None] = {
+        "show_ids": options.show_ids, "crosshair": options.crosshair,
+        "show_trail": options.trail,
+    }
     drone_live.run(Path(str(source)), cfg, switches, None, link=link)
 
 
@@ -46,6 +51,11 @@ def page(name: str) -> str:
 @app.get("/", response_class=HTMLResponse)
 def home() -> str:
     return page("home.html")
+
+
+@app.get("/drone", response_class=HTMLResponse)
+def drone_page() -> str:
+    return page("drone.html")
 
 
 @app.get("/health")

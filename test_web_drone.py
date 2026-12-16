@@ -20,8 +20,9 @@ def wait_until(check, seconds=3.0):
     return False
 
 
-def idle_worker(video, link):
+def idle_worker(video, link, options):
     """Publishes one picture, then waits until stopped (records any click it gets)."""
+    idle_worker.options = options
     link.publish(FRAME, ("info",))
     while not link.stopped:
         click = link.take_click()
@@ -30,14 +31,14 @@ def idle_worker(video, link):
         time.sleep(0.005)
 
 
-def short_worker(video, link):
+def short_worker(video, link, options):
     """Publishes 3 pictures and ends by itself."""
     for _ in range(3):
         link.publish(FRAME, ("info",))
         time.sleep(0.02)
 
 
-def crashing_worker(video, link):
+def crashing_worker(video, link, options):
     raise RuntimeError("cannot open video")
 
 
@@ -51,6 +52,8 @@ def clips_dir(tmp_path):
 
 def make_client(worker, clips_dir):
     idle_worker.clicks = []
+    if hasattr(idle_worker, "options"):
+        del idle_worker.options
     session = web_drone.DroneSession(worker)
     app = FastAPI()
     app.include_router(web_drone.make_router(session, clips_dir))
@@ -175,3 +178,33 @@ def test_stream_sends_jpeg_pictures_then_ends_with_the_worker(clips_dir):
 def test_stream_without_a_run_is_409(idle):
     client, _ = idle
     assert client.get("/drone/stream").status_code == 409
+
+
+def test_start_without_options_uses_the_mockup_defaults(idle):
+    client, _ = idle
+    client.post("/drone/start", json={"source": "a.mp4"})
+    assert wait_until(lambda: hasattr(idle_worker, "options"))
+    assert idle_worker.options == web_drone.Options(
+        trail=True, crosshair=False, magnifier=True, show_ids=False)
+
+
+def test_start_passes_the_switches_to_the_worker(idle):
+    client, _ = idle
+    body = {"source": "a.mp4", "options": {"trail": False, "show_ids": True}}
+    assert client.post("/drone/start", json=body).status_code == 200
+    assert wait_until(lambda: hasattr(idle_worker, "options"))
+    assert idle_worker.options.trail is False
+    assert idle_worker.options.show_ids is True
+    assert idle_worker.options.magnifier is True
+
+
+def test_state_reports_the_options_of_the_run(idle):
+    client, _ = idle
+    client.post("/drone/start", json={"source": "a.mp4", "options": {"crosshair": True}})
+    assert client.get("/drone/state").json()["options"]["crosshair"] is True
+
+
+def test_start_rejects_unknown_switch(idle):
+    client, _ = idle
+    body = {"source": "a.mp4", "options": {"laser": True}}
+    assert client.post("/drone/start", json=body).status_code == 422
