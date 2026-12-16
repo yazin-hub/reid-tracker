@@ -179,3 +179,13 @@ def test_event_feed_tells_the_same_story_as_the_report():
     feed = web_report.EventFeed(fps=10.0)
     live = [e for r in ROWS for e in feed.add(r)]
     assert live == web_report.events(ROWS, fps=10.0)
+
+
+# --- review findings 5 + 6 -------------------------------------------------------------
+
+def test_shares_add_up_to_100_when_the_csv_does_not_start_at_page_0():
+    rows = [row(10, "LOCKED", 0), row(20, "LOST", 0, 1), row(40, "LOCKED", 0)]
+    s = web_report.summary(rows, fps=10)
+    assert s["share"] == {"LOCKED": 35.5, "LOST": 64.5}  # 11 + 20 of the 31 pages counted
+    assert sum(s["share"].values()) == 100.0
+    assert s["followed_share"] == 35.5
