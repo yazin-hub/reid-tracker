@@ -24,6 +24,8 @@ WHAT TO CHECK IF IT BREAKS
 """
 
 import threading
+import time
+from collections import deque
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -43,6 +45,8 @@ JPEG_QUALITY = 80
 STREAM_WAIT_S = 0.5   # how long the stream waits for a new picture before re-checking
 STOP_WAIT_S = 10.0    # how long Stop waits for the worker to save its video + CSVs
 BOUNDARY = "frame"
+SPEED_PICTURES = 30   # the page's speed = pictures that reached it, over the last 30
+MAX_EVENTS = 50       # the live Events panel keeps the newest 50
 # the only files the page may open, and only from the last run's folder
 RESULT_FILES = ("tracked.mp4", "tracked-crosshair.mp4", "frames.csv", "boxes.csv", "clicks.csv")
 
@@ -74,18 +78,48 @@ class WebLink(drone_window.LiveLink):
         super().__init__()
         self.picture: np.ndarray | None = None
         self.count = 0  # how many pictures were published (the stream waits for a new one)
+        self.events: list[dict[str, Any]] = []
+        self._times: deque[float] = deque(maxlen=SPEED_PICTURES)
+        self._feed: web_report.EventFeed | None = None
 
-    def publish(self, picture: object, info: object | None = None) -> None:
+    def publish(self, picture: object, info: object | None = None,
+                status: dict | None = None) -> None:
         with self._changed:
             self.picture = picture  # type: ignore[assignment]
             self._on_screen = info  # a click is judged on this picture's boxes
+            self.status = status
             self.count += 1
+            self._times.append(time.monotonic())
+            if status is not None:
+                self._add_events(status)
             self._changed.notify_all()
+
+    def _add_events(self, status: dict) -> None:
+        if self._feed is None:
+            self._feed = web_report.EventFeed(float(status.get("video_fps", 30.0)))
+        target = status.get("target_id")
+        row = {"frame": str(status["page"]), "state": status["state"],
+               "target_id": "" if target is None else str(target)}
+        self.events = (self.events + self._feed.add(row))[-MAX_EVENTS:]
+
+    def live(self) -> dict[str, Any] | None:
+        """The newest status plus the real speed pictures reach the page at."""
+        with self._changed:
+            if self.status is None:
+                return None
+            return {**self.status, "loop_fps": round(loop_fps(list(self._times)), 1)}
 
     def wait_for_picture(self, after: int, seconds: float) -> tuple[np.ndarray | None, int]:
         with self._changed:
             self._changed.wait_for(lambda: self.count > after, timeout=seconds)
             return self.picture, self.count
+
+
+def loop_fps(times: list[float]) -> float:
+    """Pictures per second from their arrival times (0 = not enough to measure)."""
+    if len(times) < 2 or times[-1] <= times[0]:
+        return 0.0
+    return (len(times) - 1) / (times[-1] - times[0])
 
 
 class DroneSession:
@@ -170,6 +204,8 @@ class DroneSession:
             "frame_size": self.frame_size,
             "options": self.options.model_dump(),
             "last_run": self.last_run(),
+            "live": None if link is None else link.live(),
+            "events": [] if link is None else list(link.events),
         }
 
 

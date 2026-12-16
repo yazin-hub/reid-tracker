@@ -430,3 +430,47 @@ def test_a_click_is_saved_at_the_page_the_user_saw(monkeypatch, tmp_path):
     drone_live.run(video, {**cfg, "zoom": False}, {}, None, name="seen", link=link)
     [clicks_csv] = (tmp_path / "results").rglob("clicks.csv")
     assert clicks_csv.read_text().splitlines()[1].startswith("7,")
+
+
+# --- live status for the web page (W2c) -------------------------------------------
+
+
+def test_live_status_has_the_numbers_and_map_points_as_fractions():
+    import drone_track
+
+    tracks = [tracker.Track(10, 10, 30, 30, 3, 0.9), tracker.Track(60, 40, 80, 60, 7, 0.8),
+              tracker.Track(0, 0, 4, 4, 9, 0.3)]
+    memory = drone_track.TargetMemory(target_id=3, frames_lost=2)
+    status = drone_live.live_status(
+        page=45, video_fps=30.0, state=drone_track.State.LOCKED, memory=memory,
+        tracks=tracks, confirmed={3, 7}, trail=((20.0, 20.0), (50.0, 25.0)),
+        max_lost=60, size=(100, 50))
+    assert status["page"] == 45
+    assert status["seconds"] == 1.5
+    assert status["state"] == "LOCKED"
+    assert status["target_id"] == 3
+    assert status["frames_lost"] == 2
+    assert status["max_lost"] == 60
+    assert status["drones"] == 2                     # only confirmed ones count
+    assert status["boxes"] == [{"id": 3, "x": 0.2, "y": 0.4, "target": True},
+                               {"id": 7, "x": 0.7, "y": 1.0, "target": False}]
+    assert status["trail"] == [[0.2, 0.4], [0.5, 0.5]]
+
+
+def test_run_publishes_a_status_with_every_picture(monkeypatch, tmp_path):
+    from drone_window import LiveLink
+
+    video = make_clip(tmp_path / "clip.mp4", 3)
+    monkeypatch.setitem(sys.modules, "ultralytics", SimpleNamespace(YOLO=lambda path: None))
+    monkeypatch.setattr(drone_live, "detect_with_zoom", lambda *a: [])
+    monkeypatch.setattr(drone_live, "RESULTS", tmp_path / "results")
+    cfg = yaml.safe_load(drone_live.CONFIG_PATH.read_text())["track"]
+    seen = []
+
+    class Recorder(LiveLink):
+        def publish(self, picture, info=None, status=None):
+            seen.append(status)
+
+    drone_live.run(video, {**cfg, "zoom": False}, {}, None, name="status", link=Recorder())
+    assert [s["page"] for s in seen] == [0, 1, 2]
+    assert seen[0]["state"] == "SEARCHING"

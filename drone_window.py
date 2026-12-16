@@ -103,12 +103,15 @@ class LiveLink:
         self._clicked: object | None = None    # ... to the picture that was clicked
         self.paused = False
         self.stopped = False
+        self.status: dict | None = None  # numbers for a web page (the OpenCV window ignores it)
 
     # worker side ----------------------------------------------------------------------
-    def publish(self, picture: object, info: object | None = None) -> None:
-        """info: whatever the worker needs back if this picture is clicked (its boxes)."""
+    def publish(self, picture: object, info: object | None = None,
+                status: dict | None = None) -> None:
+        """info: whatever the worker needs back if this picture is clicked (its boxes).
+        status: the page's numbers for this picture (drone_live.live_status)."""
         with self._changed:
-            self._picture, self._info = picture, info
+            self._picture, self._info, self.status = picture, info, status
 
     def clicked_on(self) -> Any:
         """The info of the picture that was on screen for the last click."""
