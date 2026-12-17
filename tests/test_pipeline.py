@@ -129,3 +129,25 @@ def test_window_never_blocks_when_behind() -> None:
 
 def test_camera_keeps_the_fixed_delay() -> None:
     assert pipeline.window_wait_ms(started=None, seconds=1.0, now=1.5, fallback=1) == 1
+
+
+# ---- say WHY it waits: "memory too small" (asked 2026-12-17) -------------------------------
+
+def test_searching_with_a_small_memory_says_click_again() -> None:
+    world = _searching(views=3)
+    assert pipeline.verdict_text(world, min_views=20) == "MEMORY TOO SMALL (3/20) - click again"
+
+
+def test_searching_with_enough_memory_says_nothing_special() -> None:
+    assert pipeline.verdict_text(_searching(views=25), min_views=20) == "-"
+
+
+def test_tracking_with_a_small_memory_is_not_flagged() -> None:
+    # while he is visible the memory is still growing: only searching needs the warning
+    world = pipeline.World(target=state.start(1), store=_searching(views=3).store)
+    assert "MEMORY" not in pipeline.verdict_text(world, min_views=20)
+
+
+def test_the_record_carries_the_warning_to_the_banner_and_page() -> None:
+    rec = pipeline.make_record(_searching(views=3), 10, 0.3, {}, "", min_views=20)
+    assert rec.verdict == "MEMORY TOO SMALL (3/20) - click again"

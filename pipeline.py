@@ -212,7 +212,11 @@ def face_scores(world: World, faces: list[Face], embed: EmbedFn,
     return {c.track_id: c.target_sim for c in candidates(faces, world.store, embed, top_k)}
 
 
-def verdict_text(world: World) -> str:
+def verdict_text(world: World, min_views: int = 0) -> str:
+    n = len(world.store.positives)
+    searching = world.target.mode in (Mode.LOST, Mode.SEARCHING, Mode.CONFIRMING)
+    if searching and n < min_views:  # the re-lock guard is on: say so, or it looks stuck
+        return f"MEMORY TOO SMALL ({n}/{min_views}) - click again"
     if world.verdict is None:
         return "-"
     if world.verdict is Verdict.OK and not world.store.positives:
@@ -221,13 +225,14 @@ def verdict_text(world: World) -> str:
 
 
 def make_record(world: World, frame_idx: int, seconds: float,
-                scores: dict[int, float | None], event: str) -> render.FrameRecord:
+                scores: dict[int, float | None], event: str,
+                min_views: int = 0) -> render.FrameRecord:
     target_id = world.target.target_id
     others = [(tid, s) for tid, s in scores.items() if tid != target_id and s is not None]
     best_id, best_score = max(others, key=lambda pair: pair[1], default=(None, None))
     return render.FrameRecord(
         frame_idx=frame_idx, seconds=seconds, mode=world.target.mode, target_id=target_id,
-        verdict=verdict_text(world), target_score=scores.get(target_id) if target_id is not None else None,
+        verdict=verdict_text(world, min_views), target_score=scores.get(target_id) if target_id is not None else None,
         best_other_id=best_id, best_other_score=best_score,
         gallery=len(world.store.positives), negatives=len(world.store.negatives), event=event)
 
@@ -436,7 +441,8 @@ def run(source: capture.Source, config: dict, wanted: int | None,
                 print(f"{seconds:6.1f}s  frame {frame_idx:5d}  {event:22s} -> "
                       f"{world.target.mode.value} target {world.target.target_id}")
             scores = face_scores(world, faces, embed, settings.gallery.top_k)
-            rec = make_record(world, frame_idx, seconds, scores, event)
+            rec = make_record(world, frame_idx, seconds, scores, event,
+                              settings.state.min_views)
             labels = face_labels(world, faces, scores)
             if log is not None:
                 log.writerow(render.to_row(rec))
