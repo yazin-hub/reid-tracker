@@ -25,6 +25,7 @@ top2_gap: 0.10             # ...and must beat the second-best face by this (else
 negative_weight: 0.5       # score = gallery sim - this * sim to known other people
 confirm_window: 5          # re-lock when the same ID wins confirm_needed of the last
 confirm_needed: 3          #   confirm_window checks
+relock_min_views: 20       # no re-lock with fewer gallery views: a late click (9 views) let a brother lock (2026-12-17)
 verify_every: 5            # verifier checks the target every N frames (SFace is expensive)
 drift_thresh: 0.40         # below this the target "doesn't look like itself" (lower than lock_sim on purpose)
 strikes_to_suspect: 3      # this many low checks in a row = ID switch

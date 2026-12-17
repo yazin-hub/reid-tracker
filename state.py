@@ -54,6 +54,7 @@ class StateConfig:
     negative_weight: float  # how much looking like a known other person counts against
     confirm_window: int     # look at the last N checks
     confirm_needed: int     # the same ID must win at least this many of them
+    min_views: int = 0      # no re-lock while the gallery holds fewer views (0 = off)
 
     @classmethod
     def from_config(cls, config: dict) -> "StateConfig":
@@ -64,6 +65,7 @@ class StateConfig:
             negative_weight=config["negative_weight"],
             confirm_window=config["confirm_window"],
             confirm_needed=config["confirm_needed"],
+            min_views=config.get("relock_min_views", 0),
         )
 
 

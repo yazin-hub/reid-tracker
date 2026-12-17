@@ -298,3 +298,14 @@ data / train / eval job files.
   frame, one snapshot per event), 106 tests total, ruff and mypy clean for the new files.
   **Not tested: the red SUSPECT banner on real video (needs the crossing clip). pipeline.py is
   436 lines: split it later.**
+- **Look-alike guard (2026-12-17, `relock_min_views: 20`):** first own two-person clip
+  (`leave_return.mp4`, replaced: me + my brother, 1080p, saved at 30 fps; the 60 fps original is
+  kept outside git). Automatic run: target re-locked when he returned, brother never taken
+  (target memory 30 views + 20 views of the brother as "not him"; brother 0.44 vs target 0.78).
+  Live run with a LATE click (just before he left): only 9 views learned, the brother scored up
+  to the 0.50 line and was RE-LOCKED as the target. Brothers score 0.40-0.55 against each other
+  (strangers at most 0.449). Fix: nobody gets a re-lock vote while the gallery holds fewer than
+  20 views (~3 s of clear face at 30 fps). Chosen on this one clip, so it is a guard, not a tuned
+  value: to be re-checked on more clips (brother, stranger, late click). Tests: 3 fake (9 views
+  never re-locks, 25 still does, value from config) + real tests rewritten for the new clip
+  (1 re-lock, not before 16.5 s while the brother is alone, brother stored as negatives).

@@ -42,7 +42,7 @@ MODEL_WEIGHTS: dict[str, Path] = {
     "base": DRONE_FINAL_DIR / "0-baseline/weights/yolo26s.pt",
 }
 FACE_CLIPS_DIR = Path(__file__).parent / "clips"  # face clips: git-ignored, never uploaded
-FACE_DEMO_CLIPS = ("office.mp4", "two_people_mixkit.mp4")  # the only clips the face page shows
+FACE_DEMO_CLIPS = ("leave_return.mp4", "office.mp4", "two_people_mixkit.mp4")  # the only clips the face page shows
 
 
 def run_drone(source: web_drone.Source, link: drone_window.LiveLink,

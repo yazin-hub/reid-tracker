@@ -183,8 +183,11 @@ def process(world: World, faces: list[Face], visible: set[int], frame: np.ndarra
     if target.mode is Mode.TRACKING and target.target_id in visible:
         return tracking_step(world, faces, frame, frame_idx, settings, embed)
     searching = target.mode not in (Mode.IDLE, Mode.TRACKING)
+    # A small memory (late click) cannot tell look-alikes apart: a brother passed the
+    # lock line with 9 views (2026-12-17). Below min_views nobody gets a vote.
+    enough = len(world.store.positives) >= settings.state.min_views
     found = (candidates(faces, world.store, embed, settings.gallery.top_k)
-             if searching else [])
+             if searching and enough else [])
     new_target, event = state.step(target, frame_idx, visible, found, settings.state)
     check = verifier.VerifierState() if event in ("RE-LOCKED", "RECOVERED") else world.check
     return replace(world, target=new_target, check=check, verdict=None), event

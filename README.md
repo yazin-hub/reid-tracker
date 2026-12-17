@@ -38,8 +38,10 @@ Two trackers built on the same idea:
 - **never** on a wrong object while a drone was there
 - the detector alone finds the drone in 97.2%, so the tracking keeps ~99% of what the detector sees
 
-**Face tracker**, on my own leave-and-return clip: re-locked after both returns, match score 0.84-0.85;
-the closest stranger ever seen scored 0.449, below the 0.50 lock line.
+**Face tracker**, on my own clips: re-locked after each return (match score 0.84-0.85 on the first
+one-person clip); the closest stranger ever seen scored 0.449, below the 0.50 lock line. On a
+two-person clip with my brother (a look-alike), the target was re-locked when he came back and the
+brother was never taken while the target was away.
 
 Full tables, per-video numbers and honest caveats: [docs/DECISION-LOG.md](docs/DECISION-LOG.md).
 
@@ -147,7 +149,9 @@ docs/                                    approach, decision log, all commands
 
 ## Limitations and next steps
 
-- **Face:** two people crossing, look-alikes and lighting changes are not tested yet.
+- **Face:** look-alikes are close: my brother scored 0.40-0.55 against my target's memory. With a
+  late click (only 9 views learned) he was taken, so a re-lock now needs at least 20 views; chosen
+  on one clip, to be checked on more. Crossing in a crowd and lighting changes are not tested yet.
 - **Drone:** re-finds by motion only, so a drone returning on the far side while other drones are
   visible is not taken back. Next: an appearance check, like the face tracker has.
 - **Moving camera:** the guess is in screen pixels. Next: camera motion compensation.

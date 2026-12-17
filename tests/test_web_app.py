@@ -237,7 +237,7 @@ def test_live_page_puts_status_and_map_first_while_running():
 
 
 def test_face_page_lists_only_the_two_demo_clips():
-    assert web_app.FACE_DEMO_CLIPS == ("office.mp4", "two_people_mixkit.mp4")
+    assert web_app.FACE_DEMO_CLIPS == ("leave_return.mp4", "office.mp4", "two_people_mixkit.mp4")
 
 
 # --- model switch: base (untrained) / stage 1 / final, to show what training changed ---
