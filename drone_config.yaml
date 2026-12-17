@@ -65,7 +65,7 @@ step2:
   max_hours: 10             # HARD stop = cost ceiling (~$1/h); estimate ~7.5 h
 
 # D6 tracking logic (drone_track.py + drone_render.py + drone_live.py). STARTING values,
-# chosen by reasoning (see NOTES-HISTORY 2026-12-13); D7 measures and tunes them.
+# chosen by reasoning; D7 measures and tunes them (docs/DECISION-LOG.md).
 # Counted in FRAMES, not seconds: at a lower live FPS the same numbers last longer.
 track:
   weights: ~/Desktop/omokai/drone/final/2-stage2/weights/small-1280-stage2-FINAL.pt
