@@ -66,7 +66,7 @@ class Options(BaseModel):
     magnifier: bool = True
     show_ids: bool = False
     realtime: bool = False  # video files: skip pages to play at true speed (demo only)
-    model: Literal["final", "stage1", "base"] = "final"  # base = untrained COCO YOLO
+    model: Literal["final", "base"] = "final"  # base = untrained COCO YOLO
 
 
 Worker = Callable[[Source, drone_window.LiveLink, Options], Any]

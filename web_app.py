@@ -36,11 +36,10 @@ PORT = 8000
 SHUTDOWN_S = 3       # Ctrl+C: open video streams get 3 s, then are closed so the run can save
 DEMO_VIDEOS_DIR = Path.home() / "Desktop/omokai/drone-demo-fixes-one"  # before/after videos
 DRONE_FINAL_DIR = Path.home() / "Desktop/omokai/drone/final"  # weights, never in git
-# The model dropdown: "final" = the config's weights; the others show what training changed.
-# Base = untrained COCO YOLO small, run class-agnostic (any box counts), like the baseline.
+# The model dropdown: "final" = the config's weights; "base" shows what training changed:
+# untrained COCO YOLO small, run class-agnostic (any box counts), like the baseline.
 MODEL_WEIGHTS: dict[str, Path] = {
     "base": DRONE_FINAL_DIR / "0-baseline/weights/yolo26s.pt",
-    "stage1": DRONE_FINAL_DIR / "1-stage1/weights/small-1280.pt",
 }
 FACE_CLIPS_DIR = Path(__file__).parent / "clips"  # face clips: git-ignored, never uploaded
 FACE_DEMO_CLIPS = ("office.mp4", "two_people_mixkit.mp4")  # the only clips the face page shows
