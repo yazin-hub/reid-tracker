@@ -150,9 +150,6 @@ docs/                                    approach, decision log, all commands
 
 ## Limitations and next steps
 
-- **Face:** look-alikes are close: my brother scored 0.40-0.55 against my target's memory. With a
-  late click (only 9 views learned) he was taken, so a re-lock now needs at least 15 views; chosen
-  on one clip, to be checked on more. Crossing in a crowd and lighting changes are not tested yet.
 - **Drone:** re-finds by motion only, so a drone returning on the far side while other drones are
   visible is not taken back. Next: an appearance check, like the face tracker has.
 - **Moving camera:** the guess is in screen pixels. Next: camera motion compensation.
