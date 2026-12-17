@@ -113,3 +113,19 @@ def test_a_full_memory_relocks_as_before() -> None:
 def test_the_minimum_comes_from_the_config() -> None:
     import proposer
     assert state.StateConfig.from_config(proposer.load_config()).min_views == 20
+
+
+# ---- window pacing: wait only the time that is left (it waited a whole frame before) -------
+
+def test_window_waits_only_the_time_left_for_this_frame() -> None:
+    # frame due at 1.000 s, now 0.990 s -> 10 ms left
+    assert pipeline.window_wait_ms(started=0.0, seconds=1.0, now=0.990, fallback=33) == 10
+
+
+def test_window_never_blocks_when_behind() -> None:
+    # behind schedule: still 1 ms, so keys and clicks are read every frame
+    assert pipeline.window_wait_ms(started=0.0, seconds=1.0, now=1.5, fallback=33) == 1
+
+
+def test_camera_keeps_the_fixed_delay() -> None:
+    assert pipeline.window_wait_ms(started=None, seconds=1.0, now=1.5, fallback=1) == 1
