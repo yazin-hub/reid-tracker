@@ -76,3 +76,40 @@ def test_web_click_is_judged_on_the_picture_that_was_clicked() -> None:
 def test_web_click_without_a_picture_changes_nothing() -> None:
     world = pipeline.World()
     assert pipeline.web_click(world, (10.0, 10.0), None) is world
+
+
+# ---- re-lock needs enough memory (look-alike found 2026-12-17: brother, late click) --------
+
+def _searching(views: int) -> pipeline.World:
+    import gallery
+    store = gallery.Gallery(positives=tuple(
+        gallery.Entry(np.array([1.0, 0.0, 0.0]), i) for i in range(views)))
+    return pipeline.World(target=state.TargetState(mode=Mode.SEARCHING, target_id=1,
+                                                    lost_since=0), store=store)
+
+
+def _search_for(world: pipeline.World, min_views: int) -> list[str]:
+    """Five frames with one face that matches the gallery perfectly."""
+    import proposer
+    settings = pipeline.Settings.from_config({**proposer.load_config(),
+                                              "relock_min_views": min_views})
+    det = proposer.Detection(500, 500, 600, 620, 0.95, 0)
+    events = []
+    for frame_idx in range(100, 105):
+        world, event = pipeline.process(world, [(7, det)], {7}, SMALL_FRAME, frame_idx,
+                                        settings, lambda _d: np.array([1.0, 0.0, 0.0]))
+        events.append(event)
+    return events
+
+
+def test_a_small_memory_never_relocks_even_on_a_perfect_match() -> None:
+    assert "RE-LOCKED" not in _search_for(_searching(views=9), min_views=20)
+
+
+def test_a_full_memory_relocks_as_before() -> None:
+    assert "RE-LOCKED" in _search_for(_searching(views=25), min_views=20)
+
+
+def test_the_minimum_comes_from_the_config() -> None:
+    import proposer
+    assert state.StateConfig.from_config(proposer.load_config()).min_views == 20

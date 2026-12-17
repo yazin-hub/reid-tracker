@@ -16,7 +16,8 @@ import proposer
 import render
 from state import Mode, TargetState
 
-LEAVE_RETURN = "clips/leave_return.mp4"  # own clip: 1 person leaves twice
+LEAVE_RETURN = "clips/leave_return.mp4"  # own clip (2026-12-17, 30 fps): target + brother;
+#   target alone 0-2 s, both, target away ~9.4-17 s (brother alone), back, brother leaves/returns
 OFFICE = "clips/office.mp4"              # stock, test-only: 2 strangers
 STREET = "clips/street.mp4"              # stock, test-only: crowd, small faces
 MODELS = ["models/face_detection_yunet_2023mar.onnx",
@@ -78,10 +79,19 @@ def test_a_snapshot_is_saved_for_every_key_event(
 
 
 @needs(LEAVE_RETURN)
-def test_target_is_relocked_after_each_return(leave_return: pipeline.Report) -> None:
-    assert names(leave_return).count("RE-LOCKED") == 2
-    relocked_ids = [e.target_id for e in leave_return.events if e.name == "RE-LOCKED"]
-    assert len(set(relocked_ids)) == 2  # a NEW track ID each time, both re-linked
+def test_target_is_relocked_once_when_he_returns(leave_return: pipeline.Report) -> None:
+    relocks = [e for e in leave_return.events if e.name == "RE-LOCKED"]
+    assert len(relocks) == 1                  # he leaves once
+    first_id = leave_return.events[0].target_id
+    assert relocks[0].target_id != first_id   # a NEW track ID, re-linked by face
+
+
+@needs(LEAVE_RETURN)
+def test_the_brother_is_never_taken_while_the_target_is_away(
+        leave_return: pipeline.Report) -> None:
+    # The brother is alone in the picture until ~17 s: a re-lock before that is HIM.
+    relock = next(e for e in leave_return.events if e.name == "RE-LOCKED")
+    assert relock.frame_idx / 29.9 > 16.5
 
 
 @needs(LEAVE_RETURN)
@@ -93,11 +103,12 @@ def test_every_relock_comes_after_a_loss(leave_return: pipeline.Report) -> None:
 
 
 @needs(LEAVE_RETURN)
-def test_gallery_fills_and_clip_ends_with_target_gone(leave_return: pipeline.Report) -> None:
+def test_gallery_fills_and_learns_the_brother_as_not_the_target(
+        leave_return: pipeline.Report) -> None:
     world = leave_return.world
     assert len(world.store.positives) == 30   # gallery_max_size
-    assert world.store.negatives == ()        # one person: nobody else to store
-    assert world.target.mode is Mode.LOST     # the clip ends after the last exit
+    assert len(world.store.negatives) > 0     # the brother, stored as "not him"
+    assert world.target.target_id is not None  # still following him at the end
 
 
 @needs(LEAVE_RETURN, OFFICE)

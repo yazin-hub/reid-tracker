@@ -78,6 +78,7 @@ detector boxes (identical to a real run on 4,980 of 4,980 frames, but seconds in
 | Comparing with one saved face | The first face seen | Only 0.30-0.41 for me later: that first frame was bad | A **gallery** of up to 30 views; outliers dropped → 0.76-0.89 |
 | Strangers | Lock threshold 0.45 | A crowd clip pushed a stranger to 0.449 | **0.50**, plus "beat the runner-up by 0.10" and a 3-of-5 vote |
 | Learning the wrong person | Store other people as "not the target" | After a return it stored **me** as 20 "other people" | Store negatives only while the target is visible in the same frame |
+| **Look-alike (my brother)** | Clicked the target just before he left | Only 9 views learned; my brother scored up to the 0.50 line and was **taken** | No re-lock until the memory holds **20 views** (on one clip: to be checked on more) |
 | Speed | YuNet on full 1080p | 5-6 FPS | Shrink to 640 px wide first → 15-23 FPS |
 
 ## Engineering
