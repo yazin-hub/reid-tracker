@@ -112,7 +112,7 @@ def test_a_full_memory_relocks_as_before() -> None:
 
 def test_the_minimum_comes_from_the_config() -> None:
     import proposer
-    assert state.StateConfig.from_config(proposer.load_config()).min_views == 20
+    assert state.StateConfig.from_config(proposer.load_config()).min_views == 15
 
 
 # ---- window pacing: wait only the time that is left (it waited a whole frame before) -------

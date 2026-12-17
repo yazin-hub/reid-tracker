@@ -309,3 +309,6 @@ data / train / eval job files.
   value: to be re-checked on more clips (brother, stranger, late click). Tests: 3 fake (9 views
   never re-locks, 25 still does, value from config) + real tests rewritten for the new clip
   (1 re-lock, not before 16.5 s while the brother is alone, brother stored as negatives).
+- **relock_min_views 20 -> 15 (2026-12-17, my choice):** 15 = ~2.5 s of clear face at 30 fps, easier
+  for a live demo. Evidence so far: 9 views failed (brother taken), 20-30 views always right,
+  10-19 never tested. Next: a new clip with late clicks to test 10-19 (choose there, test here).
