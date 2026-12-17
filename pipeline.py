@@ -291,6 +291,17 @@ def auto_pick(world: World, visible: set[int], wanted: int | None,
 
 # ---- web page (face preview) -----------------------------------------------------------
 
+def window_wait_ms(started: float | None, seconds: float, now: float, fallback: int) -> int:
+    """How long the window waits for a key: only the time left until this frame's moment.
+
+    Waiting a whole frame AFTER the work made a 30 fps clip play at about half speed.
+    started=None (camera): the fixed delay. Never below 1 ms: OpenCV needs it to read keys.
+    """
+    if started is None:
+        return fallback
+    return max(1, round((started + seconds - now) * 1000))
+
+
 def web_status(rec: render.FrameRecord, face_count: int, fps: float) -> dict:
     """The numbers the face page shows for one picture (plain JSON values)."""
     def rounded(score: float | None) -> float | None:
@@ -443,11 +454,16 @@ def run(source: capture.Source, config: dict, wanted: int | None,
                 scale = render.fit_scale(frame, config["display_height"])
                 display = render.draw_overlay(frame, labels, rec, scale)
                 cv2.imshow(capture.WINDOW_NAME, display)
-                key = cv2.waitKey(delay_ms) & 0xFF
+                wait = window_wait_ms(started if pace else None, seconds,
+                                      time.monotonic(), delay_ms)
+                key = cv2.waitKey(wait) & 0xFF
                 if not click and key == capture.QUIT_KEY:
                     break
                 if click:
+                    frozen_from = time.monotonic()
                     next_world = handle_keys(world, key, display, tracks, clicks, scale)
+                    if key == select_target.SPACE_KEY:  # a freeze does not make it rush
+                        started += time.monotonic() - frozen_from
                     if next_world is None:
                         break
                     world = next_world
