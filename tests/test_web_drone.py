@@ -185,7 +185,8 @@ def test_start_without_options_uses_the_mockup_defaults(idle):
     client.post("/drone/start", json={"source": "a.mp4"})
     assert wait_until(lambda: hasattr(idle_worker, "options"))
     assert idle_worker.options == web_drone.Options(
-        trail=True, crosshair=False, magnifier=True, show_ids=False, realtime=False)
+        trail=True, crosshair=False, magnifier=True, show_ids=False, realtime=False,
+        model="final")
 
 
 def test_start_passes_the_switches_to_the_worker(idle):
@@ -434,3 +435,17 @@ def test_show_in_finder_failure_is_reported(tmp_path, clips_dir):
     r = broken.post("/drone/open-folder")
     assert r.status_code == 500
     assert "could not open the folder" in r.json()["detail"]
+
+
+def test_start_passes_the_model_choice(idle):
+    client, _ = idle
+    body = {"source": "a.mp4", "options": {"model": "base"}}
+    assert client.post("/drone/start", json=body).status_code == 200
+    assert wait_until(lambda: hasattr(idle_worker, "options"))
+    assert idle_worker.options.model == "base"
+
+
+def test_start_refuses_an_unknown_model(idle):
+    client, _ = idle
+    body = {"source": "a.mp4", "options": {"model": "../../etc/passwd"}}
+    assert client.post("/drone/start", json=body).status_code == 422
