@@ -15,7 +15,7 @@ Two trackers built on the same idea:
 | Finds | drones in the sky, seen from the ground | faces in a room or street |
 | Detector | YOLO26-small @1280, **fine-tuned by me** | YuNet (OpenCV) |
 | Re-finds a lost target by | **motion**: where it was going | **looks**: a 128-number face embedding (SFace) |
-| Status | finished and measured | works on my own clips, incl. two people (my brother, a look-alike); crowds not yet tested |
+| Status | finished | finished, crowds not yet tested |
 
 > **How I got here:** [docs/APPROACH.md](docs/APPROACH.md) explains the approach and everything I tried
 > before the current solution, including what failed.
