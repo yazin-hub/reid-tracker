@@ -238,3 +238,38 @@ def test_live_page_puts_status_and_map_first_while_running():
 
 def test_face_page_lists_only_the_two_demo_clips():
     assert web_app.FACE_DEMO_CLIPS == ("office.mp4", "two_people_mixkit.mp4")
+
+
+# --- model switch: base (untrained) / stage 1 / final, to show what training changed ---
+
+def _weights_seen(monkeypatch, model):
+    import web_app as wa
+
+    seen = {}
+
+    def fake_run(video, cfg, switches, max_frames, weights=None, name=None, link=None,
+                 realtime=False):
+        seen["weights"] = weights
+
+    monkeypatch.setattr(wa.drone_live, "run", fake_run)
+    wa.run_drone(0, "LINK", wa.web_drone.Options(model=model))
+    return seen["weights"]
+
+
+def test_final_model_uses_the_config_weights(monkeypatch):
+    assert _weights_seen(monkeypatch, "final") is None
+
+
+def test_base_and_stage1_models_use_their_own_weights(monkeypatch):
+    import web_app as wa
+
+    assert _weights_seen(monkeypatch, "base") == wa.MODEL_WEIGHTS["base"]
+    assert _weights_seen(monkeypatch, "stage1") == wa.MODEL_WEIGHTS["stage1"]
+    assert wa.MODEL_WEIGHTS["base"].name == "yolo26s.pt"
+    assert wa.MODEL_WEIGHTS["stage1"].name == "small-1280.pt"
+
+
+def test_drone_page_has_the_model_dropdown_with_final_first():
+    page = client.get("/drone").text
+    assert 'id="opt-model"' in page
+    assert page.index('value="final"') < page.index('value="stage1"') < page.index('value="base"')

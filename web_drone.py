@@ -30,7 +30,7 @@ import time
 from collections import deque
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import cv2
 import numpy as np
@@ -66,6 +66,7 @@ class Options(BaseModel):
     magnifier: bool = True
     show_ids: bool = False
     realtime: bool = False  # video files: skip pages to play at true speed (demo only)
+    model: Literal["final", "stage1", "base"] = "final"  # base = untrained COCO YOLO
 
 
 Worker = Callable[[Source, drone_window.LiveLink, Options], Any]
