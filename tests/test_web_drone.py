@@ -449,3 +449,9 @@ def test_start_refuses_an_unknown_model(idle):
     client, _ = idle
     body = {"source": "a.mp4", "options": {"model": "../../etc/passwd"}}
     assert client.post("/drone/start", json=body).status_code == 422
+
+
+def test_start_refuses_stage1_now_that_it_is_removed(idle):
+    client, _ = idle
+    body = {"source": "a.mp4", "options": {"model": "stage1"}}
+    assert client.post("/drone/start", json=body).status_code == 422

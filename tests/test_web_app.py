@@ -260,16 +260,16 @@ def test_final_model_uses_the_config_weights(monkeypatch):
     assert _weights_seen(monkeypatch, "final") is None
 
 
-def test_base_and_stage1_models_use_their_own_weights(monkeypatch):
+def test_base_model_uses_the_untrained_weights(monkeypatch):
     import web_app as wa
 
     assert _weights_seen(monkeypatch, "base") == wa.MODEL_WEIGHTS["base"]
-    assert _weights_seen(monkeypatch, "stage1") == wa.MODEL_WEIGHTS["stage1"]
     assert wa.MODEL_WEIGHTS["base"].name == "yolo26s.pt"
-    assert wa.MODEL_WEIGHTS["stage1"].name == "small-1280.pt"
+    assert set(wa.MODEL_WEIGHTS) == {"base"}
 
 
-def test_drone_page_has_the_model_dropdown_with_final_first():
+def test_drone_page_has_the_model_dropdown_final_and_base_only():
     page = client.get("/drone").text
     assert 'id="opt-model"' in page
-    assert page.index('value="final"') < page.index('value="stage1"') < page.index('value="base"')
+    assert page.index('value="final"') < page.index('value="base"')
+    assert 'value="stage1"' not in page

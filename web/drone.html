@@ -211,7 +211,6 @@
     <div class="panel" style="padding:8px 18px">
       <label class="sw">Model<select id="opt-model" class="mono">
         <option value="final" selected>Final (stage 2)</option>
-        <option value="stage1">Fine-tuned (stage 1)</option>
         <option value="base">Base YOLO (untrained)</option>
       </select></label>
       <label class="sw">Flight trail<input type="checkbox" id="opt-trail" checked></label>
@@ -220,7 +219,7 @@
       <label class="sw">Show track numbers<input type="checkbox" id="opt-show_ids"></label>
       <label class="sw">Real time (skip frames)<input type="checkbox" id="opt-realtime"></label>
       <div class="note" style="margin:8px 0 10px">Switches are used when you press Start.
-        Model: all three are YOLO small at 1280. Base = never trained on drones, so it boxes
+        Model: both are YOLO small at 1280. Base = never trained on drones, so it boxes
         every object it knows (birds, people, cars).
         Real time: video files play at true speed by skipping frames the Mac cannot keep up
         with (a camera always does this). Keep it off for measurements.</div>
