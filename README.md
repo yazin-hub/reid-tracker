@@ -6,6 +6,7 @@
 ![python](https://img.shields.io/badge/python-3.11-blue)
 ![tests](https://img.shields.io/badge/tests-700%2B-brightgreen)
 ![platform](https://img.shields.io/badge/runs%20on-MacBook%20M2-lightgrey)
+![license](https://img.shields.io/badge/license-AGPL--3.0-blue)
 
 Two trackers built on the same idea:
 
@@ -14,7 +15,7 @@ Two trackers built on the same idea:
 | Finds | drones in the sky, seen from the ground | faces in a room or street |
 | Detector | YOLO26-small @1280, **fine-tuned by me** | YuNet (OpenCV) |
 | Re-finds a lost target by | **motion**: where it was going | **looks**: a 128-number face embedding (SFace) |
-| Status | finished and measured | works for one person leaving and returning; crossing people not yet tested |
+| Status | finished and measured | works on my own clips, incl. two people (my brother, a look-alike); crowds not yet tested |
 
 > **How I got here:** [docs/APPROACH.md](docs/APPROACH.md) explains the approach and everything I tried
 > before the current solution, including what failed.
@@ -176,3 +177,10 @@ Datasets, clips and weights are **not** in this repository.
 Models: YOLO26 and RT-DETR via [Ultralytics](https://github.com/ultralytics/ultralytics) (AGPL-3.0),
 ByteTrack via [BoxMOT](https://github.com/mikel-brostrom/boxmot), YuNet and SFace from
 [OpenCV Zoo](https://github.com/opencv/opencv_zoo).
+
+---
+
+## License
+
+[AGPL-3.0](LICENSE). The drone detector is built with Ultralytics YOLO, which is AGPL-3.0, so this
+project uses the same licence.
