@@ -31,10 +31,14 @@ Each frame goes through the same steps:
 video → detector → ByteTrack → target layer → box + status
 ```
 
-The detector finds objects in the frame (YOLO for drones, YuNet for faces). ByteTrack links them
-from frame to frame and gives them IDs. Both are existing tools. The target layer is the part I
-wrote: it remembers which ID is the target, and when that ID disappears, it decides which new
-detection is the target coming back.
+The detector finds objects in each frame (YOLO for drones, YuNet for faces). ByteTrack links the
+boxes from one frame to the next: a Kalman filter predicts where each box should be, the new
+detections are matched to those predictions, and each object keeps the same ID while it is visible.
+
+The target layer is the part I wrote. It remembers which ID is the target. That ID disappears when
+the target leaves the frame, is hidden, or is missed by the detector for a while: ByteTrack then
+drops the track and gives the object a new ID when it comes back. The target layer decides which
+new detection is the target coming back.
 
 The two parts re-find the target in different ways. A distant drone is only a few pixels, so there
 is nothing to recognise; it is re-found by where it was heading. A face has enough detail to
