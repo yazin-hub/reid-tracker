@@ -171,34 +171,22 @@ similarity to the other people's views, so someone who stood next to the target 
 
 ## Next steps
 
-1. **Faces:** test people crossing, look-alikes and changing light, and tune the thresholds on more
-   clips.
+1. **Faces:** test people crossing, look-alikes and changing light on more clips, then tune the
+   thresholds.
 
-2. **Drone appearance check.** Today a lost drone is re-found only by where it was heading. A drone
-   that comes back far outside the circle is missed, and a bird inside the circle can be taken.
-   Ways to add appearance:
-   - Simple: size is already checked (half to double); also compare the shape and colour of the
-     crop with the target's last crops.
-   - Better: train a small re-identification network for drones that turns a crop into an
-     embedding, and reuse the face memory and scoring.
+2. **Drones: recognise the drone, not just its motion.** Today a drone that returns far from the
+   circle is missed, and a bird inside the circle can be taken.
+   - How: compare shape and colour (size is already checked), or train a small network that gives
+     each drone an embedding, like SFace does for faces.
+   - Limits: two drones of the same model look the same, and a far drone is only 10-20 px.
+   - Data needed: videos with several drones, where each drone keeps the same label even after it
+     leaves and returns. The datasets I used only say where a drone is, not which one.
 
-   Limits: two drones of the same model look identical, so appearance cannot tell them apart, and a
-   distant drone is only 10-20 px, which is too little to recognise. The data needed: videos with
-   several drones where each drone keeps the same identity label through the whole video,
-   including when it leaves and comes back, with different drone models, distances, backgrounds
-   and lighting. The datasets I used label where a drone is, not which drone it is.
+3. **Moving camera:** when the camera turns, the whole picture shifts and the guess is wrong.
+   - How: follow background points between frames, measure how the picture moved, and move the
+     circle by the same amount (camera motion compensation; BoT-SORT does this).
+   - Limit: a plain sky has few points to follow.
 
-3. **Moving camera.** The prediction is in screen pixels, so when the camera turns, the whole
-   picture moves and the predicted position is wrong. The fix is camera motion compensation: find
-   background points (corners, texture) in two frames, follow them with optical flow, estimate how
-   the image moved (shift and rotation, ignoring points on moving objects with RANSAC), and move
-   the prediction and the circle by the same amount. OpenCV has the building blocks, and trackers
-   like BoT-SORT already do this. Limit: a plain blue sky has few background points to follow.
-
-4. **Speed.** The detector now runs through PyTorch on the Mac's GPU at about 17 FPS. Exporting it
-   to CoreML lets it run on Apple's Neural Engine; TensorRT does the same on NVIDIA hardware, for
-   example a Jetson on a drone or a ground station. Both optimise the network for that chip, often
-   with 16-bit numbers instead of 32-bit, so each frame takes less time and the FPS goes up. The
-   model and its training stay the same (Ultralytics exports with one command). To check: the
-   exported model must give the same detections on the validation set, and the speed gain must
-   be measured on the real device.
+4. **Speed:** export the model to CoreML (Apple's Neural Engine) or TensorRT (NVIDIA, e.g. a Jetson
+   on a drone). Same model, but it runs faster on that chip, so more FPS. Then check the detections
+   are unchanged and measure the new speed.
