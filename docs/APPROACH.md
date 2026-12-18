@@ -77,9 +77,6 @@ labels, and fixed one problem at a time.
 | After a sudden camera move, the drone came back far from where it was expected | If exactly one drone of the right size is visible, it is ours | Camera-jump clips: 27% → 78% and 34% → 81% |
 | The target could switch to a drone flying next to it | Drones seen next to ours are marked as other drones and never taken | Rare: changed 0 frames on 17 saved runs |
 
-To compare settings quickly, I saved the detector's boxes once and re-ran only the tracking rules
-on them. That takes seconds instead of minutes, and gives exactly the same result as a full run.
-
 Things I tried and dropped:
 
 - Giving up on a lost drone sooner (30 frames instead of 60) made the bird clip worse.
