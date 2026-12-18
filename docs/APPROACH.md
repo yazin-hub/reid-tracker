@@ -80,8 +80,9 @@ on a GPU, which is too slow for live use.
 
 With the detector working, the next job is to stay on the chosen drone. The tracking works like this:
 
-- The user clicks a drone. A drone only counts once it has been seen in 3 of the last 5 frames, so a
-  one-frame false alarm can't be picked.
+- A drone only counts once it has been seen in 3 of the last 5 frames, so a one-frame false alarm
+  is ignored. The system locks on the first such drone by itself, and the user can click another
+  drone to switch.
 - While the drone is visible, the target layer follows its ID and remembers its last positions and
   its speed.
 - When the drone disappears, a circle is drawn where it is expected to be: its last position, moved
@@ -89,7 +90,8 @@ With the detector working, the next job is to stay on the chosen drone. The trac
   least 10 px), up to 200 px, because the longer it is gone, the less sure the guess is.
 - If a drone of a similar size appears inside the circle, it is taken back as the target
   ("RE-ACQUIRED"), even though ByteTrack gave it a new ID.
-- After 60 lost frames (about 2 seconds) it gives up and waits for a new click.
+- After 60 lost frames (about 2 seconds) it gives up, so it never holds on to a wrong guess, and
+  locks on the next drone it sees.
 
 To improve it, I watched the output videos of difficult clips (night, sudden camera movement, very
 small drones), compared the frames with the labels where a clip had them, and fixed one problem at
