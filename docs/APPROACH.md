@@ -58,9 +58,8 @@ without the near-copies, and I added two other datasets (Anti-UAV300 and Halmsta
 A heat map of the drone positions ([dataset_report.py](../dataset_report.py)) showed where drones
 appear in the picture: the image is split into a 24×24 grid, the drone centres falling in each
 cell are counted, and busier cells are drawn brighter. Most drones sat in the middle, because the
-camera operator kept the drone centred. A model could learn "drones are in the middle", so it
-matters that YOLO's mosaic augmentation (four images pasted into one) moves drones around during
-training, and that the outside test sets were filmed differently.
+camera followed the drone. A model could learn "drones are in the middle", so it matters that
+YOLO's mosaic augmentation (four images pasted into one) moves drones around during training.
 
 Stage 1: I fine-tuned four models on the DUT training images (5,200), all starting from their COCO
 weights: YOLO nano and YOLO small at 640 px input, YOLO small at 1280 px, and RT-DETR-L. Each one
