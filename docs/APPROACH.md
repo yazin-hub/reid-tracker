@@ -55,6 +55,17 @@ identical image in the training set, because the official split cuts through the
 Scores on those images would look better than they really are, so I also report a "clean" subset
 without the near-copies, and I added two other datasets (Anti-UAV300 and Halmstad) as outside tests.
 
+Code: [dataset_report.py](../dataset_report.py) checks the whole dataset (drone sizes, positions,
+brightness, odd boxes, near-copies), [make_clean_lists.py](../make_clean_lists.py) writes the
+clean lists, and [convert_voc.py](../convert_voc.py), [convert_antiuav.py](../convert_antiuav.py)
+and [convert_halmstad.py](../convert_halmstad.py) turn each dataset's labels into YOLO format.
+
+| Data | Training | Validation (all choices made here) | Final test (run once) |
+|---|---|---|---|
+| DUT Anti-UAV | stage 1 and 2 | DUT val + its clean subset | DUT test + its clean subset |
+| Anti-UAV300 (colour videos) | stage 2 only | a few frames per clip, to decide when to stop training | Anti-UAV test videos |
+| Halmstad (drones, birds, planes, helicopters) | stage 2 only | not used | Halmstad test clips: drones at medium and long distance, and clips with only a bird, plane or helicopter |
+
 A heat map of the drone positions ([dataset_report.py](../dataset_report.py)) showed where drones
 appear in the picture: the image is split into a 24×24 grid, the drone centres falling in each
 cell are counted, and busier cells are drawn brighter. Most drones sat in the middle, because the
@@ -72,15 +83,16 @@ against 17. I chose YOLO small at 1280.
 
 Stage 2: trained on DUT alone, it still called planes drones in half of the frames, because DUT has
 almost no birds or planes. So I trained the winner again from its COCO weights on DUT, Anti-UAV300
-and Halmstad together (11,431 images, 1280 px, batch 8, 60 epochs, the best epoch count from
-stage 1). Halmstad also has clips of birds, planes and helicopters with no drone in them.
+and Halmstad together (11,431 images, 1280 px, batch 8, 60 epochs). There is no validation set in stage 2, so the
+number of epochs was taken from stage 1, where YOLO small at 1280 scored best at epoch 60. Batch 8
+because a 1280 px image has 4× the pixels of a 640 px one, and 16 did not fit in the GPU's memory. Halmstad also has clips of birds, planes and helicopters with no drone in them.
 
 The final test was run once, at the end. On the Halmstad clips that show only a bird, a plane or a
 helicopter, the base model wrongly marked a drone in 54%, 50% and 62% of the frames. The final
 model did so in 0%, 0% and 1.5%.
 
-I also looked at Cascade R-CNN, the best model in the DUT paper, but it runs at about 11 FPS even
-on a GPU, which is too slow for live use.
+I did not train Cascade R-CNN, the best model in the DUT paper: the paper reports about 11 FPS
+even on a GPU, too slow for live use. RT-DETR was my heavier, more accurate candidate instead.
 
 ## Drone tracking
 
@@ -115,8 +127,8 @@ a time.
 Things I tried and dropped:
 
 - Giving up on a lost drone sooner (30 frames instead of 60) made the bird clip worse.
-- A fix for a bird briefly taken as the target (about 0.4 s) blocked the real drone for about
-  2 s, so I left it out. It is listed as a known limitation.
+- A bird was wrongly followed for 0.4 s in one clip. My fix stopped that, but also lost the real
+  drone for 2 s. That was worse, so I removed the fix and kept the small mistake.
 
 ## Face tracker
 
@@ -147,7 +159,6 @@ similarity to the other people's views, so someone who stood next to the target 
 | How to compare faces | Eigenfaces ([baseline_eigenfaces.py](../baseline_eigenfaces.py)), the classic method from 1991: faces are shrunk to small grey images, PCA finds the 20 most common patterns in them, and each face is described by how much of each pattern it has | Two different people scored 0.94: the patterns mostly capture lighting and head angle, not who the person is | SFace. Same person: median 0.79. Different people: at most 0.34 |
 | Strangers taken for the target | Accept at 0.45 similarity | A stranger in a crowd reached 0.449 | Require 0.50, a 0.10 lead over the next face, and 3 wins in the last 5 checks |
 | Learning the wrong "other people" | Save every other face as "not the target" | After I left and came back with a new ID, it saved me as 20 "other people" | Only save other faces while the target is visible in the same frame |
-| My brother, a look-alike | Select the target late, just before he leaves | Only 9 views were learned; my brother reached 0.50 and was taken | Wait until 15 views are saved before allowing a re-lock (9 failed, 20-30 worked, 10-19 not tested yet) |
 | Speed | Face detection on full 1080p | 5-6 FPS | Shrink to 640 px wide first: 15-23 FPS |
 
 ## Other work
@@ -160,33 +171,25 @@ similarity to the other people's views, so someone who stood next to the target 
 
 ## Next steps
 
-1. **Faces:** test people crossing, look-alikes and changing light, and tune the thresholds on more
-   clips.
+1. **Faces:** test people crossing, look-alikes and changing light on more clips, then tune the
+   thresholds.
 
-2. **Drone appearance check.** Today a lost drone is re-found only by where it was heading. A drone
-   that comes back far outside the circle is missed, and a bird inside the circle can be taken.
-   Ways to add appearance:
-   - Simple: also compare the size, shape and colour of the crop with the target's last crops.
-   - Better: train a small re-identification network for drones that turns a crop into an
-     embedding, and reuse the face memory and scoring.
+2. **Drones: recognise the drone, not just its motion.** Today a drone that returns far from the
+   circle is missed, and a bird inside the circle can be taken.
+   - How: compare shape and colour (size is already checked), or train a small network that gives
+     each drone an embedding, like SFace does for faces.
+   - Why I didn't try shape and colour yet: most drones in my clips are tiny. A 15 px drone and a
+     15 px bird are both just a small dark blob against the sky, and at night only lights show.
+     Size was the check that clearly helped, so I built that first.
+   - Limits: two drones of the same model look the same, and a far drone is only 10-20 px.
+   - Data needed: videos with several drones, where each drone keeps the same label even after it
+     leaves and returns. The datasets I used only say where a drone is, not which one.
 
-   Limits: two drones of the same model look identical, so appearance cannot tell them apart, and a
-   distant drone is only 10-20 px, which is too little to recognise. The data needed: videos with
-   several drones where each drone keeps the same identity label through the whole video,
-   including when it leaves and comes back, with different drone models, distances, backgrounds
-   and lighting. The datasets I used label where a drone is, not which drone it is.
+3. **Moving camera:** when the camera turns, the whole picture shifts and the guess is wrong.
+   - How: follow background points between frames, measure how the picture moved, and move the
+     circle by the same amount (camera motion compensation; BoT-SORT does this).
+   - Limit: a plain sky has few points to follow.
 
-3. **Moving camera.** The prediction is in screen pixels, so when the camera turns, the whole
-   picture moves and the predicted position is wrong. The fix is camera motion compensation: find
-   background points (corners, texture) in two frames, follow them with optical flow, estimate how
-   the image moved (shift and rotation, ignoring points on moving objects with RANSAC), and move
-   the prediction and the circle by the same amount. OpenCV has the building blocks, and trackers
-   like BoT-SORT already do this. Limit: a plain blue sky has few background points to follow.
-
-4. **Speed.** The detector now runs through PyTorch on the Mac's GPU at about 17 FPS. Exporting it
-   to CoreML lets it run on Apple's Neural Engine; TensorRT does the same on NVIDIA hardware, for
-   example a Jetson on a drone or a ground station. Both optimise the network for that chip, often
-   with 16-bit numbers instead of 32-bit, so each frame takes less time and the FPS goes up. The
-   model and its training stay the same (Ultralytics exports with one command). To check: the
-   exported model must give the same detections on the validation set, and the speed gain must
-   be measured on the real device.
+4. **Speed:** export the model to CoreML (Apple's Neural Engine) or TensorRT (NVIDIA, e.g. a Jetson
+   on a drone). Same model, but it runs faster on that chip, so more FPS. Then check the detections
+   are unchanged and measure the new speed.
