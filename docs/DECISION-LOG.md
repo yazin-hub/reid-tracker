@@ -3,7 +3,7 @@
 What I built, what I measured and what I decided, step by step.
 The short story is in [APPROACH.md](APPROACH.md). Back to the [README](../README.md).
 
-Order: **Part 1 Face** (modules 0-8) → **Part 2 Drone** (D1-D7) → **Part 3 Web app**.
+It has three parts: the face tracker (modules 0-8), the drone tracker (D1-D7) and the web app.
 
 ---
 
@@ -20,18 +20,18 @@ Order: **Part 1 Face** (modules 0-8) → **Part 2 Drone** (D1-D7) → **Part 3 W
 - The picture is not mirrored, so clicks and boxes use the same coordinates.
 
 ### Module 2: face detector (`proposer.py`)
-- The target is a **face**, not a whole body.
+- The target is a face, not a whole body.
 - YuNet (OpenCV) finds faces. YOLO for people is kept as a backup, switched in `config.yaml`.
 - Full 1080p took ~100 ms a frame. Shrinking to 640 px first: ~12 ms.
 - `face_conf 0.8`: real faces scored 0.90-0.94, a phone or a hand 0.30-0.55. At 0.95 every face was lost.
 
 ### Module 3: ID tracker (`tracker.py`)
 - BoxMOT's ByteTrack gives each face an ID (a Kalman filter guesses where each box goes next).
-- **Finding:** when I walked out and came back, I always got a new ID.
-- **Why:** the lost box keeps sliding in its last direction and ends far off-screen
-  (x = 5000-8000 on a 1920 px frame), so nothing matches it when I return.
-- Raising `track_buffer` from 30 to 300 changed nothing.
-  **Position alone cannot re-find a person.** That is why modules 5-7 exist.
+- When I walked out and came back, I always got a new ID. The lost box keeps sliding in its last
+  direction and ends far off-screen (x = 5000-8000 on a 1920 px frame), so nothing matches it
+  when I return.
+- Raising `track_buffer` from 30 to 300 changed nothing. So position alone can't re-find a
+  person; modules 5-7 add that.
 - Bug fixed: BoxMOT ignored my `track_iou` setting; it is now passed in the form ByteTrack expects.
 
 ### Module 4: click to pick (`select_target.py`)
@@ -40,21 +40,21 @@ Order: **Part 1 Face** (modules 0-8) → **Part 2 Drone** (D1-D7) → **Part 3 W
 - The target is just an ID here, so it is lost when the person leaves.
 
 ### Module 5: face fingerprint (`embedder.py`)
-- SFace (pretrained, OpenCV) turns a face into **128 numbers**. Two faces are compared with
+- SFace (pretrained, OpenCV) turns a face into 128 numbers. Two faces are compared with
   cosine similarity: near 1 = same person, near 0 = different.
 - Measured on my clip vs a stock office clip:
 
 | | same person (median) | different people (max) |
 |---|---|---|
 | SFace (trained) | 0.79 | 0.34 |
-| Eigenfaces (my own simple baseline) | 0.95 | **0.94** |
+| Eigenfaces (my own simple baseline) | 0.95 | 0.94 |
 
 - Eigenfaces mixes people up (0.94 for two different people), so a trained model is needed.
 - One reference photo is fragile: my first frame scored only 0.30-0.41 against me later.
-  So I keep **many** photos (module 6).
+  So I keep many photos (module 6).
 
 ### Module 6: memory / gallery (`gallery.py`)
-- Keeps up to 30 fingerprints of the target and up to 20 of **other** people ("not him").
+- Keeps up to 30 fingerprints of the target and up to 20 of other people ("not him").
 - Only clean crops go in: sharp, big enough, not overlapping another face, not at the edge.
   One entry every 5 frames at most.
 - Bad entries are thrown out if they don't look like the rest (this removed my bad first frame).
@@ -63,7 +63,7 @@ Order: **Part 1 Face** (modules 0-8) → **Part 2 Drone** (D1-D7) → **Part 3 W
 
 ### Module 7: re-find the target (`state.py`, `verifier.py`, `pipeline.py`)
 - States: TRACKING → LOST → SEARCHING → CONFIRMING → TRACKING.
-- While the target is gone, every face is scored. To be **RE-LOCKED** a face must score ≥ 0.50,
+- While the target is gone, every face is scored. To be re-locked, a face must score ≥ 0.50,
   beat the next face by 0.10, and win 3 of the last 5 checks.
 - While tracking, a checker watches for ID swaps: RISKY when two faces overlap,
   SUSPECT when the face stops matching. On SUSPECT the target is dropped and recent memory is undone.
@@ -73,7 +73,7 @@ Order: **Part 1 Face** (modules 0-8) → **Part 2 Drone** (D1-D7) → **Part 3 W
 ### Module 8: overlay and logs (`render.py`)
 - Coloured banner (green / orange / yellow / red), a score next to each face,
   one CSV row per frame, a snapshot on every LOST / RE-LOCKED / SUSPECT.
-- **Finding:** LOST starts ~0.5 s too early: a turning, blurred face drops below `face_conf 0.8`.
+- LOST starts ~0.5 s too early: a turning, blurred face drops below `face_conf 0.8`.
   Fix to try later: lower `face_conf`.
 
 ### Look-alike guard (2026-12-17)

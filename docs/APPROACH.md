@@ -66,11 +66,9 @@ and [convert_halmstad.py](../convert_halmstad.py) turn each dataset's labels int
 | Anti-UAV300 (colour videos) | stage 2 only | a few frames per clip, to decide when to stop training | Anti-UAV test videos |
 | Halmstad (drones, birds, planes, helicopters) | stage 2 only | not used | Halmstad test clips: drones at medium and long distance, and clips with only a bird, plane or helicopter |
 
-A heat map of the drone positions ([dataset_report.py](../dataset_report.py)) showed where drones
-appear in the picture: the image is split into a 24×24 grid, the drone centres falling in each
-cell are counted, and busier cells are drawn brighter. Most drones sat in the middle, because the
-camera followed the drone. A model could learn "drones are in the middle", so it matters that
-YOLO's mosaic augmentation (four images pasted into one) moves drones around during training.
+A heat map of where the drones are in the training images showed most of them in the middle,
+because the camera followed the drone. So a model could learn "drones are in the middle"; YOLO's
+mosaic augmentation (four images pasted into one) moves them around during training.
 
 Stage 1: I fine-tuned four models on the DUT training images (5,200), all starting from their COCO
 weights: YOLO nano and YOLO small at 640 px input, YOLO small at 1280 px, and RT-DETR-L. Each one
@@ -166,6 +164,10 @@ similarity to the other people's views, so someone who stood next to the target 
 - Web app: FastAPI with plain HTML pages. The video runs in a background thread and sends frames to
   the page, and clicks come back the same way as in the desktop window, so both use the same,
   tested click code.
+- The Map panel on the Drone Live page is a small live overview of the picture. Four times a
+  second the page asks the server for the confirmed drones' centres (as fractions of the picture
+  width and height, so it fits any size) and the target's recent path. It draws the target as a
+  red dot with its trail and the other drones as yellow dots.
 - A security review found that any other website open in the same browser could send commands to
   the local server. It now only accepts requests from localhost.
 
