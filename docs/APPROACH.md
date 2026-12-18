@@ -11,12 +11,11 @@ forgets a lost object after about a second. When the target returns, it gets a n
 
 ## How I worked
 
-1. **Measure before changing anything.** Every change has a "before" number.
-2. **Change one thing at a time**, and keep it only if the numbers prove it helps.
-3. **Choose on validation, test once.** Test sets were never used for a decision; the final
-   drone test is guarded in code and refuses a second run.
-4. **Test-first.** Each rule got a failing test before the code (700+ tests, CI on every PR).
-5. **Write down what failed**, not only what worked.
+I changed one thing at a time and only kept it if it actually helped. For the drone model, every choice was
+made on the validation set, and the test set was run once at the end. The script refuses to run it
+a second time, so I couldn't tune on it even by accident. I wrote tests as I went (over 700 now,
+and GitHub runs them on every pull request). I also kept notes on what didn't work, which is most
+of what follows.
 
 ## The design
 
