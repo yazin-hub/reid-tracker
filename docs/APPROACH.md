@@ -168,10 +168,8 @@ similarity to the other people's views, so someone who stood next to the target 
 - Web app: FastAPI with plain HTML pages. The video runs in a background thread and sends frames to
   the page, and clicks come back the same way as in the desktop window, so both use the same,
   tested click code.
-- The Map panel on the Drone Live page is a small live overview of the picture. Four times a
-  second the page asks the server for the confirmed drones' centres (as fractions of the picture
-  width and height, so it fits any size) and the target's recent path. It draws the target as a
-  red dot with its trail and the other drones as yellow dots.
+  The Drone Live page also has a small Map: a mini picture of where the drones are right now (red
+  dot and path = the target, yellow dots = other drones), updated four times a second.
 - A security review found that any other website open in the same browser could send commands to
   the local server. It now only accepts requests from localhost.
 
