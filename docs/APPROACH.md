@@ -127,8 +127,11 @@ a time.
 Things I tried and dropped:
 
 - Giving up on a lost drone sooner (30 frames instead of 60) made the bird clip worse.
-- A fix for a bird briefly taken as the target (about 0.4 s) blocked the real drone for about
-  2 s, so I left it out. It is listed as a known limitation.
+- In a clip of a bird attacking a drone, the drone dropped into trees and the bird was taken as
+  the target for about 0.4 s. I tried a rule that never takes anything seen at the same time as
+  our drone. It kept the bird out, but ByteTrack sometimes gives our own drone a second ID for a
+  moment, so the rule also blocked the real drone for about 2 s. That was worse, so I removed the
+  rule and kept the 0.4 s mistake as a known limitation.
 
 ## Face tracker
 
@@ -159,7 +162,6 @@ similarity to the other people's views, so someone who stood next to the target 
 | How to compare faces | Eigenfaces ([baseline_eigenfaces.py](../baseline_eigenfaces.py)), the classic method from 1991: faces are shrunk to small grey images, PCA finds the 20 most common patterns in them, and each face is described by how much of each pattern it has | Two different people scored 0.94: the patterns mostly capture lighting and head angle, not who the person is | SFace. Same person: median 0.79. Different people: at most 0.34 |
 | Strangers taken for the target | Accept at 0.45 similarity | A stranger in a crowd reached 0.449 | Require 0.50, a 0.10 lead over the next face, and 3 wins in the last 5 checks |
 | Learning the wrong "other people" | Save every other face as "not the target" | After I left and came back with a new ID, it saved me as 20 "other people" | Only save other faces while the target is visible in the same frame |
-| My brother, a look-alike | Select the target late, just before he leaves | Only 9 views were learned; my brother reached 0.50 and was taken | Wait until 15 views are saved before allowing a re-lock (9 failed, 20-30 worked, 10-19 not tested yet) |
 | Speed | Face detection on full 1080p | 5-6 FPS | Shrink to 640 px wide first: 15-23 FPS |
 
 ## Other work
@@ -178,7 +180,8 @@ similarity to the other people's views, so someone who stood next to the target 
 2. **Drone appearance check.** Today a lost drone is re-found only by where it was heading. A drone
    that comes back far outside the circle is missed, and a bird inside the circle can be taken.
    Ways to add appearance:
-   - Simple: also compare the size, shape and colour of the crop with the target's last crops.
+   - Simple: size is already checked (half to double); also compare the shape and colour of the
+     crop with the target's last crops.
    - Better: train a small re-identification network for drones that turns a crop into an
      embedding, and reuse the face memory and scoring.
 
