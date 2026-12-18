@@ -15,9 +15,11 @@ longer knows it is the same one.
 
 ## How I worked
 
-I changed one thing at a time and only kept it if it actually helped. For the drone model, every
-choice was made on the validation set, and the test set was run once at the end. The script
-refuses to run it a second time, so I couldn't tune on it even by accident. I wrote tests as I
+I changed one thing at a time and only kept it if it actually helped. For the drone model
+([training script](../drone_train.py), run on cloud GPUs by [modal_drone.py](../modal_drone.py)),
+every choice was made on the validation set, and the test set was run once at the end. The
+[final test](../modal_drone.py#L1242) refuses to run a second time, so I couldn't tune on it even
+by accident. I wrote tests as I
 went (over 700 now, and GitHub runs them on every pull request). I also kept notes on what didn't
 work, which is most of what follows.
 
