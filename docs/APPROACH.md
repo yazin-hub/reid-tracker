@@ -113,14 +113,18 @@ To improve it, I watched the output videos of difficult clips (night, sudden cam
 small drones), compared the frames with the labels where a clip had them, and fixed one problem at
 a time.
 
-| Problem | Fix | Result |
-|---|---|---|
-| When the drone was lost, the predicted position kept going in a straight line and overshot | Slow the prediction down the longer the drone is lost | Night clip (with the next fix): 56% → 65% of frames right |
-| Tiny drones: their boxes barely overlap from one frame to the next, so ByteTrack lost them | Match boxes by the distance between their centres instead of overlap | Test with a fake 10 px drone: 4 → 20 of 20 frames |
-| The prediction was right, but the detector missed the tiny drone | While lost, zoom into the search area and detect again (small drones only) | Distant-drone clip: 22% → 45% |
-| A "48" sign on a beach and a large object were taken as the target | Only accept something of a similar size (half to double) | Sign taken as target: 4 → 0 frames |
-| After a sudden camera move, the drone came back far from where it was expected | If exactly one drone of the right size is visible, it is ours | Camera-jump clips: 27% → 78% and 34% → 81% |
-| The target could switch to a drone flying next to it | Drones seen next to ours are marked as other drones and never taken | Rare: changed 0 frames on 17 saved runs |
+| Problem | Fix | Result | Before / after |
+|---|---|---|---|
+| When the drone was lost, the predicted position kept going in a straight line and overshot | Slow the prediction down the longer the drone is lost | Night clip (with the next fix): 56% → 65% of frames right | [video](https://github.com/yazin-hub/reid-tracker/releases/download/demo-videos/01-slow-guess.mp4) |
+| Tiny drones: their boxes barely overlap from one frame to the next, so ByteTrack lost them | Match boxes by the distance between their centres instead of overlap | Test with a fake 10 px drone: 4 → 20 of 20 frames | [video](https://github.com/yazin-hub/reid-tracker/releases/download/demo-videos/02-centre-matching.mp4) |
+| The prediction was right, but the detector missed the tiny drone | While lost, zoom into the search area and detect again (small drones only) | Distant-drone clip: 22% → 45% | [video](https://github.com/yazin-hub/reid-tracker/releases/download/demo-videos/03-zoom-tiny-drone.mp4) |
+| A "48" sign on a beach and a large object were taken as the target | Only accept something of a similar size (half to double) | Sign taken as target: 4 → 0 frames | [video](https://github.com/yazin-hub/reid-tracker/releases/download/demo-videos/04-size-check.mp4) |
+| After a sudden camera move, the drone came back far from where it was expected | If exactly one drone of the right size is visible, it is ours | Camera-jump clips: 27% → 78% and 34% → 81% | [video](https://github.com/yazin-hub/reid-tracker/releases/download/demo-videos/05-camera-jump.mp4) |
+| The target could switch to a drone flying next to it | Drones seen next to ours are marked as other drones and never taken | Rare: changed 0 frames on 17 saved runs | |
+
+In each video the left side is before and the right side is the final system. All of them, plus
+all fixes together on a night clip and a steady zoomed view, are in the
+[demo-videos release](https://github.com/yazin-hub/reid-tracker/releases/tag/demo-videos).
 
 Things I tried and dropped:
 
