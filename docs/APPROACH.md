@@ -46,8 +46,8 @@ recognise, and a person can come back anywhere in the frame, so it is re-found b
 
 ## Drone detector
 
-The off-the-shelf YOLO model rarely found small drones, and it called birds and planes "drones" in
-about half of the frames. So I fine-tuned it.
+The base YOLO model (pretrained on COCO, never trained on drones) rarely found small drones, and it
+called birds and planes "drones" in about half of the frames. So I fine-tuned it.
 
 Before training I looked at the data (DUT Anti-UAV, 10,000 images). The drones are tiny: half of
 them are under about 31 px wide. I also found that 85% of the validation images had an almost
@@ -55,24 +55,45 @@ identical image in the training set, because the official split cuts through the
 Scores on those images would look better than they really are, so I also report a "clean" subset
 without the near-copies, and I added two other datasets (Anti-UAV300 and Halmstad) as outside tests.
 
-I fine-tuned four models with the same settings: YOLO nano and YOLO small at 640 px input, YOLO
-small at 1280 px, and RT-DETR-L. I compared them on validation only. YOLO small at 1280 and
-RT-DETR found tiny drones equally well (recall 0.924 and 0.921), but RT-DETR had more false alarms
-and ran at 10 FPS on the Mac, against 17. I chose YOLO small at 1280.
+Stage 1: I fine-tuned four models on the DUT training images (5,200), all starting from their COCO
+weights: YOLO nano and YOLO small at 640 px input, YOLO small at 1280 px, and RT-DETR-L. Each one
+trained on one NVIDIA L4 GPU (on Modal) for up to 60 epochs, stopping early if the validation score
+did not improve for 20 epochs. Batch size was 16 (8 at 1280 px, to fit in GPU memory). RT-DETR
+crashed with the default optimizer, so it used AdamW with a learning rate of 0.0001, as in its
+paper. I compared them on validation only. YOLO small at 1280 and RT-DETR found tiny drones equally
+well (recall 0.924 and 0.921), but RT-DETR had more false alarms and ran at 10 FPS on the Mac,
+against 17. I chose YOLO small at 1280.
 
-Trained on DUT alone, it still called planes drones in half of the frames. I retrained it on DUT,
-Anti-UAV300 and Halmstad together (11,431 images); Halmstad also has clips of birds, planes and
-helicopters. On the final test, run once, birds, planes and helicopters were called "drone" in 0%,
-0% and 1.5% of frames.
+Stage 2: trained on DUT alone, it still called planes drones in half of the frames, because DUT has
+almost no birds or planes. So I trained the winner again from its COCO weights on DUT, Anti-UAV300
+and Halmstad together (11,431 images, 1280 px, batch 8, 60 epochs, the best epoch count from
+stage 1). Halmstad also has clips of birds, planes and helicopters with no drone in them.
+
+The final test was run once, at the end. On the Halmstad clips that show only a bird, a plane or a
+helicopter, the base model wrongly marked a drone in 54%, 50% and 62% of the frames. The final
+model did so in 0%, 0% and 1.5%.
 
 I also looked at Cascade R-CNN, the best model in the DUT paper, but it runs at about 11 FPS even
 on a GPU, which is too slow for live use.
 
 ## Drone tracking
 
-With the detector working, most problems came from following the drone over time. I watched
-difficult clips (night, sudden camera movement, very small drones), compared every frame with the
-labels, and fixed one problem at a time.
+With the detector working, the next job is to stay on the chosen drone. The tracking works like this:
+
+- The user clicks a drone. A drone only counts once it has been seen in 3 of the last 5 frames, so a
+  one-frame false alarm can't be picked.
+- While the drone is visible, the target layer follows its ID and remembers its last positions and
+  its speed.
+- When the drone disappears, a circle is drawn where it is expected to be: its last position, moved
+  along its speed. The circle starts at 30 px and grows every lost frame (by the drone's speed, at
+  least 10 px), up to 200 px, because the longer it is gone, the less sure the guess is.
+- If a drone of a similar size appears inside the circle, it is taken back as the target
+  ("RE-ACQUIRED"), even though ByteTrack gave it a new ID.
+- After 60 lost frames (about 2 seconds) it gives up and waits for a new click.
+
+To improve it, I watched the output videos of difficult clips (night, sudden camera movement, very
+small drones), compared the frames with the labels where a clip had them, and fixed one problem at
+a time.
 
 | Problem | Fix | Result |
 |---|---|---|
@@ -86,9 +107,6 @@ labels, and fixed one problem at a time.
 Things I tried and dropped:
 
 - Giving up on a lost drone sooner (30 frames instead of 60) made the bird clip worse.
-- Scanning the whole picture, zoomed in, every 5th frame never locked anything, because ByteTrack
-  throws away a box that is not seen again in the next frame. Results were the same without it,
-  and faster.
 - A fix for a bird briefly taken as the target (about 0.4 s) blocked the real drone for about
   2 s, so I left it out. It is listed as a known limitation.
 
