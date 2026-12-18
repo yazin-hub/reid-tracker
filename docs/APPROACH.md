@@ -5,8 +5,8 @@ is in [DECISION-LOG.md](DECISION-LOG.md).
 
 ## The problem
 
-The goal is to follow one chosen target in a live video. You select a drone or a face, and the
-system keeps a box on it. The hard part is when the target leaves the picture and comes back.
+The goal is to follow one chosen target in a live video. The user selects a drone or a face with
+a click, and the system keeps a box on it. The hard part is when the target leaves the picture and comes back.
 
 Standard trackers like ByteTrack give every object an ID and predict where its box will be in the
 next frame. They only know positions, not what the object looks like, and they forget a lost
