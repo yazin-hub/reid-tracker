@@ -55,6 +55,17 @@ identical image in the training set, because the official split cuts through the
 Scores on those images would look better than they really are, so I also report a "clean" subset
 without the near-copies, and I added two other datasets (Anti-UAV300 and Halmstad) as outside tests.
 
+Code: [dataset_report.py](../dataset_report.py) checks the whole dataset (drone sizes, positions,
+brightness, odd boxes, near-copies), [make_clean_lists.py](../make_clean_lists.py) writes the
+clean lists, and [convert_voc.py](../convert_voc.py), [convert_antiuav.py](../convert_antiuav.py)
+and [convert_halmstad.py](../convert_halmstad.py) turn each dataset's labels into YOLO format.
+
+| Data | Training | Validation (all choices made here) | Final test (run once) |
+|---|---|---|---|
+| DUT Anti-UAV | stage 1 and 2 | DUT val + its clean subset | DUT test + its clean subset |
+| Anti-UAV300 (colour videos) | stage 2 only | a few frames per clip, to decide when to stop training | Anti-UAV test videos |
+| Halmstad (drones, birds, planes, helicopters) | stage 2 only | not used | Halmstad test clips: drones at medium and long distance, and clips with only a bird, plane or helicopter |
+
 A heat map of the drone positions ([dataset_report.py](../dataset_report.py)) showed where drones
 appear in the picture: the image is split into a 24×24 grid, the drone centres falling in each
 cell are counted, and busier cells are drawn brighter. Most drones sat in the middle, because the
@@ -72,15 +83,16 @@ against 17. I chose YOLO small at 1280.
 
 Stage 2: trained on DUT alone, it still called planes drones in half of the frames, because DUT has
 almost no birds or planes. So I trained the winner again from its COCO weights on DUT, Anti-UAV300
-and Halmstad together (11,431 images, 1280 px, batch 8, 60 epochs, the best epoch count from
-stage 1). Halmstad also has clips of birds, planes and helicopters with no drone in them.
+and Halmstad together (11,431 images, 1280 px, batch 8, 60 epochs). There is no validation set in stage 2, so the
+number of epochs was taken from stage 1, where YOLO small at 1280 scored best at epoch 60. Batch 8
+because a 1280 px image has 4× the pixels of a 640 px one, and 16 did not fit in the GPU's memory. Halmstad also has clips of birds, planes and helicopters with no drone in them.
 
 The final test was run once, at the end. On the Halmstad clips that show only a bird, a plane or a
 helicopter, the base model wrongly marked a drone in 54%, 50% and 62% of the frames. The final
 model did so in 0%, 0% and 1.5%.
 
-I also looked at Cascade R-CNN, the best model in the DUT paper, but it runs at about 11 FPS even
-on a GPU, which is too slow for live use.
+I did not train Cascade R-CNN, the best model in the DUT paper: the paper reports about 11 FPS
+even on a GPU, too slow for live use. RT-DETR was my heavier, more accurate candidate instead.
 
 ## Drone tracking
 
