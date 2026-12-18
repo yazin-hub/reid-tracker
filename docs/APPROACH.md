@@ -1,98 +1,121 @@
-# Approach: how I built it, and what I tried first
+# How I built it, and what I tried first
 
-Back to the [README](../README.md). Every number here is measured; the full record is in
-[DECISION-LOG.md](DECISION-LOG.md).
+Back to the [README](../README.md). All numbers here were measured. The full step-by-step record
+is in [DECISION-LOG.md](DECISION-LOG.md).
 
 ## The problem
 
-Keep **one chosen target** in a live video, even when it disappears for a while and comes back.
-A normal multi-object tracker (ByteTrack) cannot do this: it only knows **where** boxes are, and
-forgets a lost object after about a second. When the target returns, it gets a new ID.
+The goal is to follow one chosen target in a live video. You select a drone or a face, and the
+system keeps a box on it. The hard part is when the target leaves the picture and comes back.
+
+Standard trackers like ByteTrack give every object an ID and predict where its box will be in the
+next frame. They only know positions, not what the object looks like, and they forget a lost
+object after about a second. When the target comes back, it gets a new ID, and the tracker no
+longer knows it is the same one.
 
 ## How I worked
 
-I changed one thing at a time and only kept it if it actually helped. For the drone model, every choice was
-made on the validation set, and the test set was run once at the end. The script refuses to run it
-a second time, so I couldn't tune on it even by accident. I wrote tests as I went (over 700 now,
-and GitHub runs them on every pull request). I also kept notes on what didn't work, which is most
-of what follows.
+I changed one thing at a time and only kept it if it actually helped. For the drone model, every
+choice was made on the validation set, and the test set was run once at the end. The script
+refuses to run it a second time, so I couldn't tune on it even by accident. I wrote tests as I
+went (over 700 now, and GitHub runs them on every pull request). I also kept notes on what didn't
+work, which is most of what follows.
 
 ## The design
 
+Each frame goes through the same steps:
+
 ```
-video ─► detector ─► ByteTrack (Kalman filter + IDs) ─► my target layer ─► target box + state
+video → detector → ByteTrack → target layer → box + status
 ```
 
-The detector and ByteTrack are standard tools. The **target layer** is my own work: it decides
-which ID is the target and takes it back when ByteTrack gives it a new ID.
+The detector finds objects in the frame (YOLO for drones, YuNet for faces). ByteTrack links them
+from frame to frame and gives them IDs. Both are existing tools. The target layer is the part I
+wrote: it remembers which ID is the target, and when that ID disappears, it decides which new
+detection is the target coming back.
 
-- **Drone:** re-find by **motion** (where it was going), because a 10-pixel drone has no
-  appearance to compare.
-- **Face:** re-find by **looks** (a face embedding), because a person can come back anywhere.
+The two parts re-find the target in different ways. A distant drone is only a few pixels, so there
+is nothing to recognise; it is re-found by where it was heading. A face has enough detail to
+recognise, and a person can come back anywhere in the frame, so it is re-found by how it looks.
 
----
+## Drone detector
 
-## Drone detector: what I tried
+The off-the-shelf YOLO model rarely found small drones, and it called birds and planes "drones" in
+about half of the frames. So I fine-tuned it.
 
-| Step | What I tried | What I found | Decision |
-|---|---|---|---|
-| 1 | Looked at the data first (all 10,000 DUT images) | Drones are tiny (median 31 px); **85% of validation images have a near-identical training image** (the official split cuts through videos) | Also report a **clean** subset with no near-copies, and add outside datasets (Anti-UAV300, Halmstad) |
-| 2 | Untrained models as a baseline | Tiny drones almost never found; birds and planes called "drone" in ~50% of frames | This is the "before" number |
-| 3 | Fine-tuned **4 models**: YOLO nano @640, small @640, small @1280, RT-DETR-L | RT-DETR tied with small @1280 on tiny drones (0.921 vs 0.924), but with more false alarms and slower (10 vs 17 FPS on the Mac) | **YOLO26-small @1280**, chosen on validation only |
-| 4 | Stage 1: trained on DUT only | Still called planes "drone" in 50% of frames | Not good enough |
-| 5 | Stage 2: retrained the winner on DUT + Anti-UAV300 + Halmstad (11,431 images) | Birds / planes / helicopters: **0 / 0 / 1.5%** | Final model, tested once |
-| — | Considered Cascade R-CNN (best in the dataset paper) | 10.7 FPS on a GPU, needs another toolchain | Rejected: too slow for live use |
+Before training I looked at the data (DUT Anti-UAV, 10,000 images). The drones are tiny: half of
+them are under about 31 px wide. I also found that 85% of the validation images had an almost
+identical image in the training set, because the official split cuts through the same videos.
+Scores on those images would look better than they really are, so I also report a "clean" subset
+without the near-copies, and I added two other datasets (Anti-UAV300 and Halmstad) as outside tests.
 
-## Drone tracking: what broke, and the fix I kept
+I fine-tuned four models with the same settings: YOLO nano and YOLO small at 640 px input, YOLO
+small at 1280 px, and RT-DETR-L. I compared them on validation only. YOLO small at 1280 and
+RT-DETR found tiny drones equally well (recall 0.924 and 0.921), but RT-DETR had more false alarms
+and ran at 10 FPS on the Mac, against 17. I chose YOLO small at 1280.
 
-I found each problem by watching hard clips (night, camera jumps, tiny drones) and checking
-every frame against labels.
+Trained on DUT alone, it still called planes drones in half of the frames. I retrained it on DUT,
+Anti-UAV300 and Halmstad together (11,431 images); Halmstad also has clips of birds, planes and
+helicopters. On the final test, run once, birds, planes and helicopters were called "drone" in 0%,
+0% and 1.5% of frames.
 
-| Problem I saw | Fix | Evidence |
+I also looked at Cascade R-CNN, the best model in the DUT paper, but it runs at about 11 FPS even
+on a GPU, which is too slow for live use.
+
+## Drone tracking
+
+With the detector working, most problems came from following the drone over time. I watched
+difficult clips (night, sudden camera movement, very small drones), compared every frame with the
+labels, and fixed one problem at a time.
+
+| Problem | Fix | Result |
 |---|---|---|
-| While lost, the guess flew off in a straight line and left the drone behind | The guess **slows down** the longer the drone is lost | Night clip, together with the next fix: target kept 56% → 65% of frames |
-| ByteTrack lost tiny drones: their boxes barely overlap from frame to frame | Match boxes by **centre distance**, not overlap | Fake 10 px wobbling drone: tracked 4/20 → 20/20 frames |
-| The guess was right, but the detector missed the tiny dot | **Zoom** into the search circle while lost (tiny drones only) | Distant-drone clip: 22% → 45% |
-| A "48" sign on a beach, and a large object, were taken as the target | Only take back something of **similar size** (½× to 2×) | "48" as target: 4 → 0 frames |
-| After a camera jump the drone came back far outside the circle | If **exactly one** fitting drone is on screen, it is ours | Camera-jump clips: 27% → 78% and 34% → 81% |
-| The lock could jump to a nearby drone | Drones seen **next to** ours are "rivals" and never taken | Guard for a rare case: 0 frames changed on 17 saved runs |
+| When the drone was lost, the predicted position kept going in a straight line and overshot | Slow the prediction down the longer the drone is lost | Night clip (with the next fix): 56% → 65% of frames right |
+| Tiny drones: their boxes barely overlap from one frame to the next, so ByteTrack lost them | Match boxes by the distance between their centres instead of overlap | Test with a fake 10 px drone: 4 → 20 of 20 frames |
+| The prediction was right, but the detector missed the tiny drone | While lost, zoom into the search area and detect again (small drones only) | Distant-drone clip: 22% → 45% |
+| A "48" sign on a beach and a large object were taken as the target | Only accept something of a similar size (half to double) | Sign taken as target: 4 → 0 frames |
+| After a sudden camera move, the drone came back far from where it was expected | If exactly one drone of the right size is visible, it is ours | Camera-jump clips: 27% → 78% and 34% → 81% |
+| The target could switch to a drone flying next to it | Drones seen next to ours are marked as other drones and never taken | Rare: changed 0 frames on 17 saved runs |
 
-Then I tuned the settings with a **replay tool** that re-runs only the tracking rules on saved
-detector boxes (identical to a real run on 4,980 of 4,980 frames, but seconds instead of minutes).
+To compare settings quickly, I saved the detector's boxes once and re-ran only the tracking rules
+on them. That takes seconds instead of minutes, and gives exactly the same result as a full run.
 
-**Tried and rejected:**
+Things I tried and dropped:
 
-- **Shorter give-up time** (30 instead of 60 frames): the bird clip got worse.
-- **A whole-picture zoom scan** every 5th frame: ByteTrack drops a box that is not seen on the
-  next frame, so the scan could never lock anything. Same scores without it, and faster.
-- **A fix for a bird briefly taken as the target** (~0.4 s): it blocked the real drone for ~2 s.
-  I kept the smaller problem and documented it.
+- Giving up on a lost drone sooner (30 frames instead of 60) made the bird clip worse.
+- Scanning the whole picture, zoomed in, every 5th frame never locked anything, because ByteTrack
+  throws away a box that is not seen again in the next frame. Results were the same without it,
+  and faster.
+- A fix for a bird briefly taken as the target (about 0.4 s) blocked the real drone for about
+  2 s, so I left it out. It is listed as a known limitation.
 
-## Face tracker: what I tried
+## Face tracker
 
-| Problem | What I tried first | What I found | What I kept |
+The face part uses the same design, but re-finds the person by how they look.
+
+| Problem | First try | What happened | What I use now |
 |---|---|---|---|
-| A person who leaves comes back with a **new ID** | Made ByteTrack remember **10× longer** (30 → 300 frames) | **No change**: the lost box keeps sliding along its old speed and ends off-screen (x = 5,000-8,000 on a 1,920 px frame) | Position alone cannot re-find a person → re-find by **looks** |
-| How to describe a face | **Eigenfaces**, built from scratch in NumPy as a baseline | Different people scored up to 0.94: it learns light and pose, not identity | **SFace** (pretrained): same person median 0.79, different people at most 0.34 |
-| Comparing with one saved face | The first face seen | Only 0.30-0.41 for me later: that first frame was bad | A **gallery** of up to 30 views; outliers dropped → 0.76-0.89 |
-| Strangers | Lock threshold 0.45 | A crowd clip pushed a stranger to 0.449 | **0.50**, plus "beat the runner-up by 0.10" and a 3-of-5 vote |
-| Learning the wrong person | Store other people as "not the target" | After a return it stored **me** as 20 "other people" | Store negatives only while the target is visible in the same frame |
-| **Look-alike (my brother)** | Clicked the target just before he left | Only 9 views learned; my brother scored up to the 0.50 line and was **taken** | No re-lock until the memory holds **15 views** (9 failed, 20-30 worked; 10-19 still to be tested) |
-| Speed | YuNet on full 1080p | 5-6 FPS | Shrink to 640 px wide first → 15-23 FPS |
+| A person who leaves comes back with a new ID | Let ByteTrack remember lost objects 10× longer (300 frames) | No change: the predicted box keeps moving and ends up far off-screen | Recognise the face instead of relying on position |
+| How to compare faces | Eigenfaces, a simple method I wrote myself | Two different people scored 0.94: it picks up lighting and pose more than the person | SFace, a pretrained face model that turns a face into 128 numbers. Same person: median 0.79. Different people: at most 0.34 |
+| Comparing with only one saved face | Use the first face seen | The first frame was poor; I scored only 0.30-0.41 against it later | Keep up to 30 good views and drop the ones that don't fit: 0.76-0.89 |
+| Strangers taken for the target | Accept at 0.45 similarity | A stranger in a crowd reached 0.449 | Require 0.50, a 0.10 lead over the next face, and 3 wins in the last 5 checks |
+| Learning the wrong "other people" | Save other faces as "not the target" | After I came back with a new ID, it saved me as 20 "other people" | Only save other faces while the target is visible in the same frame |
+| My brother, a look-alike | Select the target late, just before he leaves | Only 9 views were learned; my brother reached 0.50 and was taken | Wait until 15 views are saved before allowing a re-lock (9 failed, 20-30 worked, 10-19 not tested yet) |
+| Speed | Face detection on full 1080p | 5-6 FPS | Shrink to 640 px wide first: 15-23 FPS |
 
-## Engineering
+## Other work
 
-- **Web app:** FastAPI + plain HTML. The video loop runs in a worker thread and talks to the
-  page through a lock-protected mailbox, the same one the desktop window uses, so the click
-  logic is shared and tested.
-- **Security review** found that any website in the same browser could control the local server;
-  fixed by accepting only `127.0.0.1`/`localhost` and refusing cross-origin requests.
-- **CI** caught a dependency that was installed by hand on my Mac but missing from the requirements.
+- Web app: FastAPI with plain HTML pages. The video runs in a background thread and sends frames to
+  the page, and clicks come back the same way as in the desktop window, so both use the same,
+  tested click code.
+- A security review found that any other website open in the same browser could send commands to
+  the local server. It now only accepts requests from localhost.
+- GitHub's test run caught a library I had installed by hand on my Mac but left out of the
+  requirements.
 
-## What I would do next
+## Next steps
 
-1. **Face:** record and test two people crossing, look-alikes and lighting changes; then a
-   threshold sweep.
-2. **Drone appearance check**, so a drone returning on the far side can be re-found.
-3. **Camera motion compensation:** measure how the background moved and subtract it from the guess.
-4. **Speed:** CoreML / TensorRT export.
+1. Faces: test people crossing, look-alikes and changing light, and tune the thresholds on more clips.
+2. Drones: add an appearance check, so a drone that comes back on the other side can be re-found.
+3. Moving camera: estimate how the background moved and correct the prediction for it.
+4. Speed: export the models to CoreML or TensorRT.
