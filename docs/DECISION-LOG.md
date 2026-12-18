@@ -79,9 +79,9 @@ It has three parts: the face tracker (modules 0-8), the drone tracker (D1-D7) an
 ### Look-alike guard (2026-12-17)
 - New own clip: me and my brother; he is the target.
 - Automatic run: he was re-locked when he came back, my brother was never taken.
-- Live run with a **late click** (only 9 photos in memory): my brother was taken.
+- Live run with a late click (only 9 photos in memory): my brother was taken.
   Brothers score 0.40-0.55 against each other.
-- Fix: **no re-lock until the memory holds 15 photos** (~2.5 s of clear face). Until then the
+- Fix: no re-lock until the memory holds 15 photos (~2.5 s of clear face). Until then the
   screen says `MEMORY TOO SMALL - click again`.
 - 9 failed, 20-30 always worked, 15 is my choice for the demo. 10-19 still needs testing on more clips.
 
@@ -91,21 +91,21 @@ It has three parts: the face tracker (modules 0-8), the drone tracker (D1-D7) an
 
 ### D1: data check
 - DUT Anti-UAV dataset, one class. Drones are tiny: median 31 px, half under 32 px.
-- Plan: test untrained models, fine-tune, **choose on validation**, test once at the end.
+- Plan: test untrained models, fine-tune, choose on validation, test once at the end.
 
 ### D2: label conversion (`convert_voc.py`)
 - XML boxes → YOLO format. Edge boxes clamped, one empty box dropped. Raw data never changed.
 
 ### D2b: dataset check (`dataset_report.py`)
-- **Leak found:** 85% of validation and 67% of test images have a near-copy in training
+- Leak found: 85% of validation and 67% of test images have a near-copy in training
   (the official split cuts through videos).
-- Decision: keep the official split, but also report a **clean** subset with no near-copies,
+- Decision: keep the official split, but also report a "clean" subset with no near-copies,
   and add outside test sets (Anti-UAV300, Halmstad) that were never trained on.
 
 ### Fine-tuning (stage 1 and 2)
-- **Stage 1:** 4 models fine-tuned on DUT: YOLO nano @640, small @640, small @1280, RT-DETR.
-  Chosen on validation: **YOLO small @1280** (best for tiny drones, 17 FPS on the Mac vs 10 for RT-DETR).
-- **Stage 2:** the winner retrained on DUT + Anti-UAV300 + Halmstad (11,431 images), because
+- Stage 1: 4 models fine-tuned on DUT: YOLO nano @640, small @640, small @1280, RT-DETR.
+  Chosen on validation: YOLO small @1280 (best for tiny drones, 17 FPS on the Mac vs 10 for RT-DETR).
+- Stage 2: the winner retrained on DUT + Anti-UAV300 + Halmstad (11,431 images), because
   stage 1 still called birds and planes drones.
 
 ### Drone results (final test, run once, 2026-12-12)
@@ -119,7 +119,7 @@ It has three parts: the face tracker (modules 0-8), the drone tracker (D1-D7) an
 | Birds / planes / helicopters called "drone" (% frames) | 54 / 50 / 62 | 36 / 50 / 67 | **0 / 0 / 1.5** | 93 / 79 / 96 |
 | Speed, MacBook M2 | 17 FPS | 17 FPS | 17 FPS | 10 FPS |
 
-- Test sets were used **once** (the script refuses a second run).
+- Test sets were used once (the script refuses a second run).
 - Limits: distant drones (13-22 px) only 12%; Halmstad boxes are loose.
 
 ### D6: drone tracking (`drone_live.py`)
