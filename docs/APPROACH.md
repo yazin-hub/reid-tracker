@@ -8,8 +8,8 @@ is in [DECISION-LOG.md](DECISION-LOG.md).
 The goal is to follow one chosen target in a live video. The user selects a drone or a face with
 a click, and the system keeps a box on it. The hard part is when the target leaves the picture and comes back.
 
-Standard trackers like ByteTrack give every object an ID and predict where its box will be in the
-next frame. They only know positions, not what the object looks like, and they forget a lost
+Standard trackers like ByteTrack give every object an ID and use a Kalman filter to predict where
+its box will be in the next frame. They only know positions, not what the object looks like, and they forget a lost
 object after about a second. When the target comes back, it gets a new ID, and the tracker no
 longer knows it is the same one.
 
