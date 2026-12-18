@@ -127,11 +127,8 @@ a time.
 Things I tried and dropped:
 
 - Giving up on a lost drone sooner (30 frames instead of 60) made the bird clip worse.
-- In a clip of a bird attacking a drone, the drone dropped into trees and the bird was taken as
-  the target for about 0.4 s. I tried a rule that never takes anything seen at the same time as
-  our drone. It kept the bird out, but ByteTrack sometimes gives our own drone a second ID for a
-  moment, so the rule also blocked the real drone for about 2 s. That was worse, so I removed the
-  rule and kept the 0.4 s mistake as a known limitation.
+- A bird was wrongly followed for 0.4 s in one clip. My fix stopped that, but also lost the real
+  drone for 2 s. That was worse, so I removed the fix and kept the small mistake.
 
 ## Face tracker
 
