@@ -55,6 +55,13 @@ identical image in the training set, because the official split cuts through the
 Scores on those images would look better than they really are, so I also report a "clean" subset
 without the near-copies, and I added two other datasets (Anti-UAV300 and Halmstad) as outside tests.
 
+A heat map of the drone positions ([dataset_report.py](../dataset_report.py)) showed where drones
+appear in the picture: the image is split into a 24×24 grid, the drone centres falling in each
+cell are counted, and busier cells are drawn brighter. Most drones sat in the middle, because the
+camera operator kept the drone centred. A model could learn "drones are in the middle", so it
+matters that YOLO's mosaic augmentation (four images pasted into one) moves drones around during
+training, and that the outside test sets were filmed differently.
+
 Stage 1: I fine-tuned four models on the DUT training images (5,200), all starting from their COCO
 weights: YOLO nano and YOLO small at 640 px input, YOLO small at 1280 px, and RT-DETR-L. Each one
 trained on one NVIDIA L4 GPU (on Modal) for up to 60 epochs, stopping early if the validation score
@@ -116,13 +123,31 @@ Things I tried and dropped:
 
 The face part uses the same design, but re-finds the person by how they look.
 
+How two faces are compared ([embedder.py](../embedder.py)): YuNet finds the face and 5 points on
+it (eyes, nose, mouth corners). The face is cut out, straightened using those points and resized
+to 112×112 px. SFace, a neural network already trained on large face datasets, turns it into 128
+numbers (an embedding), scaled so the list has a length of 1. Two faces are compared with cosine
+similarity: multiply the 128 pairs of numbers and add the results. That gives a single number,
+close to 1 for the same person and around 0 for different people.
+
+I used SFace as it is, without fine-tuning, because there is very little face data I could use:
+public face re-identification datasets are restricted (one I looked at, IndoorCrowd, blurs the
+faces and forbids re-identification in its licence). So the face numbers come from my own clips
+and a few free stock clips, which is a small test.
+
+The memory ([gallery.py](../gallery.py)): when the target is selected, the system keeps up to 30
+good views of it, at most one every 5 frames, only from clear crops (sharp, big enough, not
+overlapping another face, not at the edge), and drops views that don't look like the rest. It also
+keeps up to 20 views of other people: faces seen in the same frame as the target, so they are
+certainly someone else. A face's score is its similarity to the target's views minus half its
+similarity to the other people's views, so someone who stood next to the target is pulled down.
+
 | Problem | First try | What happened | What I use now |
 |---|---|---|---|
 | A person who leaves comes back with a new ID | Let ByteTrack remember lost objects 10× longer (300 frames) | No change: the predicted box keeps moving and ends up far off-screen | Recognise the face instead of relying on position |
-| How to compare faces | Eigenfaces, a simple method I wrote myself | Two different people scored 0.94: it picks up lighting and pose more than the person | SFace, a pretrained face model that turns a face into 128 numbers. Same person: median 0.79. Different people: at most 0.34 |
-| Comparing with only one saved face | Use the first face seen | The first frame was poor; I scored only 0.30-0.41 against it later | Keep up to 30 good views and drop the ones that don't fit: 0.76-0.89 |
+| How to compare faces | Eigenfaces ([baseline_eigenfaces.py](../baseline_eigenfaces.py)), the classic method from 1991: faces are shrunk to small grey images, PCA finds the 20 most common patterns in them, and each face is described by how much of each pattern it has | Two different people scored 0.94: the patterns mostly capture lighting and head angle, not who the person is | SFace. Same person: median 0.79. Different people: at most 0.34 |
 | Strangers taken for the target | Accept at 0.45 similarity | A stranger in a crowd reached 0.449 | Require 0.50, a 0.10 lead over the next face, and 3 wins in the last 5 checks |
-| Learning the wrong "other people" | Save other faces as "not the target" | After I came back with a new ID, it saved me as 20 "other people" | Only save other faces while the target is visible in the same frame |
+| Learning the wrong "other people" | Save every other face as "not the target" | After I left and came back with a new ID, it saved me as 20 "other people" | Only save other faces while the target is visible in the same frame |
 | My brother, a look-alike | Select the target late, just before he leaves | Only 9 views were learned; my brother reached 0.50 and was taken | Wait until 15 views are saved before allowing a re-lock (9 failed, 20-30 worked, 10-19 not tested yet) |
 | Speed | Face detection on full 1080p | 5-6 FPS | Shrink to 640 px wide first: 15-23 FPS |
 
@@ -133,12 +158,36 @@ The face part uses the same design, but re-finds the person by how they look.
   tested click code.
 - A security review found that any other website open in the same browser could send commands to
   the local server. It now only accepts requests from localhost.
-- GitHub's test run caught a library I had installed by hand on my Mac but left out of the
-  requirements.
 
 ## Next steps
 
-1. Faces: test people crossing, look-alikes and changing light, and tune the thresholds on more clips.
-2. Drones: add an appearance check, so a drone that comes back on the other side can be re-found.
-3. Moving camera: estimate how the background moved and correct the prediction for it.
-4. Speed: export the models to CoreML or TensorRT.
+1. **Faces:** test people crossing, look-alikes and changing light, and tune the thresholds on more
+   clips.
+
+2. **Drone appearance check.** Today a lost drone is re-found only by where it was heading. A drone
+   that comes back far outside the circle is missed, and a bird inside the circle can be taken.
+   Ways to add appearance:
+   - Simple: also compare the size, shape and colour of the crop with the target's last crops.
+   - Better: train a small re-identification network for drones that turns a crop into an
+     embedding, and reuse the face memory and scoring.
+
+   Limits: two drones of the same model look identical, so appearance cannot tell them apart, and a
+   distant drone is only 10-20 px, which is too little to recognise. The data needed: videos with
+   several drones where each drone keeps the same identity label through the whole video,
+   including when it leaves and comes back, with different drone models, distances, backgrounds
+   and lighting. The datasets I used label where a drone is, not which drone it is.
+
+3. **Moving camera.** The prediction is in screen pixels, so when the camera turns, the whole
+   picture moves and the predicted position is wrong. The fix is camera motion compensation: find
+   background points (corners, texture) in two frames, follow them with optical flow, estimate how
+   the image moved (shift and rotation, ignoring points on moving objects with RANSAC), and move
+   the prediction and the circle by the same amount. OpenCV has the building blocks, and trackers
+   like BoT-SORT already do this. Limit: a plain blue sky has few background points to follow.
+
+4. **Speed.** The detector now runs through PyTorch on the Mac's GPU at about 17 FPS. Exporting it
+   to CoreML lets it run on Apple's Neural Engine; TensorRT does the same on NVIDIA hardware, for
+   example a Jetson on a drone or a ground station. Both optimise the network for that chip, often
+   with 16-bit numbers instead of 32-bit, so each frame takes less time and the FPS goes up. The
+   model and its training stay the same (Ultralytics exports with one command). To check: the
+   exported model must give the same detections on the validation set, and the speed gain must
+   be measured on the real device.
