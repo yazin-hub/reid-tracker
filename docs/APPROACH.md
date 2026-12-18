@@ -178,6 +178,9 @@ similarity to the other people's views, so someone who stood next to the target 
    circle is missed, and a bird inside the circle can be taken.
    - How: compare shape and colour (size is already checked), or train a small network that gives
      each drone an embedding, like SFace does for faces.
+   - Why I didn't try shape and colour yet: most drones in my clips are tiny. A 15 px drone and a
+     15 px bird are both just a small dark blob against the sky, and at night only lights show.
+     Size was the check that clearly helped, so I built that first.
    - Limits: two drones of the same model look the same, and a far drone is only 10-20 px.
    - Data needed: videos with several drones, where each drone keeps the same label even after it
      leaves and returns. The datasets I used only say where a drone is, not which one.
