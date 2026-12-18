@@ -168,6 +168,7 @@ docs/                                    approach, decision log, all commands
 | Mixkit stock clips (`office.mp4`, `two_people_mixkit.mp4`, a coffee-shop clip) | face tests only, never for evaluation numbers | Mixkit License |
 | `street.mp4` crowd clip | face tests only | source and licence not confirmed |
 | My own recordings | face evaluation | mine |
+| Before/after videos ([demo-videos release](https://github.com/yazin-hub/reid-tracker/releases/tag/demo-videos)) | showing the tracking fixes | DUT and Anti-UAV300 footage; 02, 03 and 07 use downloaded stock clips whose licence is not confirmed |
 
 Datasets, clips and weights are **not** in this repository.
 

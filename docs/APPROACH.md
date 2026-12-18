@@ -66,11 +66,9 @@ and [convert_halmstad.py](../convert_halmstad.py) turn each dataset's labels int
 | Anti-UAV300 (colour videos) | stage 2 only | a few frames per clip, to decide when to stop training | Anti-UAV test videos |
 | Halmstad (drones, birds, planes, helicopters) | stage 2 only | not used | Halmstad test clips: drones at medium and long distance, and clips with only a bird, plane or helicopter |
 
-A heat map of the drone positions ([dataset_report.py](../dataset_report.py)) showed where drones
-appear in the picture: the image is split into a 24×24 grid, the drone centres falling in each
-cell are counted, and busier cells are drawn brighter. Most drones sat in the middle, because the
-camera followed the drone. A model could learn "drones are in the middle", so it matters that
-YOLO's mosaic augmentation (four images pasted into one) moves drones around during training.
+A heat map of where the drones are in the training images showed most of them in the middle,
+because the camera followed the drone. So a model could learn "drones are in the middle"; YOLO's
+mosaic augmentation (four images pasted into one) moves them around during training.
 
 Stage 1: I fine-tuned four models on the DUT training images (5,200), all starting from their COCO
 weights: YOLO nano and YOLO small at 640 px input, YOLO small at 1280 px, and RT-DETR-L. Each one
@@ -115,14 +113,18 @@ To improve it, I watched the output videos of difficult clips (night, sudden cam
 small drones), compared the frames with the labels where a clip had them, and fixed one problem at
 a time.
 
-| Problem | Fix | Result |
-|---|---|---|
-| When the drone was lost, the predicted position kept going in a straight line and overshot | Slow the prediction down the longer the drone is lost | Night clip (with the next fix): 56% → 65% of frames right |
-| Tiny drones: their boxes barely overlap from one frame to the next, so ByteTrack lost them | Match boxes by the distance between their centres instead of overlap | Test with a fake 10 px drone: 4 → 20 of 20 frames |
-| The prediction was right, but the detector missed the tiny drone | While lost, zoom into the search area and detect again (small drones only) | Distant-drone clip: 22% → 45% |
-| A "48" sign on a beach and a large object were taken as the target | Only accept something of a similar size (half to double) | Sign taken as target: 4 → 0 frames |
-| After a sudden camera move, the drone came back far from where it was expected | If exactly one drone of the right size is visible, it is ours | Camera-jump clips: 27% → 78% and 34% → 81% |
-| The target could switch to a drone flying next to it | Drones seen next to ours are marked as other drones and never taken | Rare: changed 0 frames on 17 saved runs |
+| Problem | Fix | Result | Before / after |
+|---|---|---|---|
+| When the drone was lost, the predicted position kept going in a straight line and overshot | Slow the prediction down the longer the drone is lost | Night clip (with the next fix): 56% → 65% of frames right | [video](https://github.com/yazin-hub/reid-tracker/releases/download/demo-videos/01-slow-guess.mp4) |
+| Tiny drones: their boxes barely overlap from one frame to the next, so ByteTrack lost them | Match boxes by the distance between their centres instead of overlap | Test with a fake 10 px drone: 4 → 20 of 20 frames | [video](https://github.com/yazin-hub/reid-tracker/releases/download/demo-videos/02-centre-matching.mp4) |
+| The prediction was right, but the detector missed the tiny drone | While lost, zoom into the search area and detect again (small drones only) | Distant-drone clip: 22% → 45% | [video](https://github.com/yazin-hub/reid-tracker/releases/download/demo-videos/03-zoom-tiny-drone.mp4) |
+| A "48" sign on a beach and a large object were taken as the target | Only accept something of a similar size (half to double) | Sign taken as target: 4 → 0 frames | [video](https://github.com/yazin-hub/reid-tracker/releases/download/demo-videos/04-size-check.mp4) |
+| After a sudden camera move, the drone came back far from where it was expected | If exactly one drone of the right size is visible, it is ours | Camera-jump clips: 27% → 78% and 34% → 81% | [video](https://github.com/yazin-hub/reid-tracker/releases/download/demo-videos/05-camera-jump.mp4) |
+| The target could switch to a drone flying next to it | Drones seen next to ours are marked as other drones and never taken | Rare: changed 0 frames on 17 saved runs | |
+
+In each video the left side is before and the right side is the final system. All of them, plus
+all fixes together on a night clip and a steady zoomed view, are in the
+[demo-videos release](https://github.com/yazin-hub/reid-tracker/releases/tag/demo-videos).
 
 Things I tried and dropped:
 
@@ -166,6 +168,8 @@ similarity to the other people's views, so someone who stood next to the target 
 - Web app: FastAPI with plain HTML pages. The video runs in a background thread and sends frames to
   the page, and clicks come back the same way as in the desktop window, so both use the same,
   tested click code.
+  The Drone Live page also has a small Map: a mini picture of where the drones are right now (red
+  dot and path = the target, yellow dots = other drones), updated four times a second.
 - A security review found that any other website open in the same browser could send commands to
   the local server. It now only accepts requests from localhost.
 
