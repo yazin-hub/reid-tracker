@@ -58,8 +58,8 @@ without the near-copies, and I added two other datasets (Anti-UAV300 and Halmsta
 Stage 1: I fine-tuned four models on the DUT training images (5,200), all starting from their COCO
 weights: YOLO nano and YOLO small at 640 px input, YOLO small at 1280 px, and RT-DETR-L. Each one
 trained on one NVIDIA L4 GPU (on Modal) for up to 60 epochs, stopping early if the validation score
-did not improve for 20 epochs. Batch size was 16 (8 at 1280 px, to fit in GPU memory). RT-DETR
-crashed with the default optimizer, so it used AdamW with a learning rate of 0.0001, as in its
+did not improve for 20 epochs. Batch size was 16 (8 at 1280 px, to fit in GPU memory). RT-DETR's
+training broke with the default optimizer (the loss became NaN), so it used AdamW with a learning rate of 0.0001, as in its
 paper. I compared them on validation only. YOLO small at 1280 and RT-DETR found tiny drones equally
 well (recall 0.924 and 0.921), but RT-DETR had more false alarms and ran at 10 FPS on the Mac,
 against 17. I chose YOLO small at 1280.
